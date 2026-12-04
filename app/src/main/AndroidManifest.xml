@@ -46,17 +46,6 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- Pour connaître le morceau en cours (Deezer…) : à autoriser dans « Accès aux notifications » -->
-        <service
-            android:name=".MediaListener"
-            android:exported="true"
-            android:label="Hue Musique (morceau en cours)"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
         <!-- Le service qui fait tourner le spectacle en arrière-plan -->
         <service
             android:name=".ShowService"

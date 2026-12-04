@@ -118,7 +118,7 @@ class MainActivity : AppCompatActivity() {
         }
         b.btnAi.setOnClickListener { aiDialog() }
         b.btnAi.setOnLongClickListener { askKey(); true }
-        ShowEngine.aiSongs = prefs.getBoolean("aiSongs", false)
+
         setupStream()
         b.chkAuto.isChecked = prefs.getBoolean("auto", false)
         ShowEngine.autoChain = b.chkAuto.isChecked
@@ -675,7 +675,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Fenêtre ✨ : décrire une ambiance (texte ou voix) + option « suivre les morceaux ». */
+    /** Fenêtre ✨ : décrire une ambiance, au clavier ou à la voix. */
     private fun aiDialog() {
         if (Ai.key(this).isBlank()) return askKey { aiDialog() }
         val box = LinearLayout(this).apply {
@@ -687,47 +687,21 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
         box.addView(input)
-        val songs = CheckBox(this).apply {
-            text = "Adapter les couleurs à chaque morceau (Deezer, Spotify…)"
-            isChecked = prefs.getBoolean("aiSongs", false)
-        }
-        box.addView(songs)
         MaterialAlertDialogBuilder(this).setTitle("✨ Ambiance")
             .setView(box)
             .setPositiveButton("Appliquer") { _, _ ->
-                saveSongs(songs.isChecked)
                 val t = input.text.toString().trim()
                 if (t.isNotEmpty()) runAi(t)
             }
             .setNeutralButton("🎤 Dire") { _, _ ->
-                saveSongs(songs.isChecked)
                 val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
                     .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Quelle ambiance ?")
                 try { askVoice.launch(i) } catch (e: Exception) { toast("Dictée vocale indisponible sur ce téléphone.") }
             }
-            .setNegativeButton("Fermer") { _, _ -> saveSongs(songs.isChecked) }
+            .setNegativeButton("Fermer", null)
             .show()
-    }
-
-    /** Option « suivre les morceaux » : il faut l'accès aux notifications pour voir ce que joue Deezer. */
-    private fun saveSongs(on: Boolean) {
-        if (on == prefs.getBoolean("aiSongs", false)) return
-        prefs.edit().putBoolean("aiSongs", on).apply()
-        ShowEngine.aiSongs = on
-        if (on && !Ai.canReadSongs(this)) {
-            MaterialAlertDialogBuilder(this).setTitle("Une autorisation")
-                .setMessage("Pour savoir quel morceau joue, Android demande d'autoriser « Hue Musique » dans " +
-                    "« Accès aux notifications ». L'appli ne lit que le titre et l'artiste.")
-                .setPositiveButton("Ouvrir les réglages") { _, _ ->
-                    try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                    catch (e: Exception) { toast("Ouvre Réglages → Notifications → Accès aux notifications.") }
-                }
-                .setNegativeButton("Plus tard", null).show()
-        } else if (on) {
-            toast("Pris en compte au prochain lancement de la musique-lumière.")
-        }
     }
 
     /** Envoie la demande à Claude, applique la réponse et met l'écran à jour. */

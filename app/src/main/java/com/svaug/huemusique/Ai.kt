@@ -1,15 +1,6 @@
 package com.svaug.huemusique
 
-import android.content.ComponentName
 import android.content.Context
-import android.media.MediaMetadata
-import android.media.session.MediaController
-import android.media.session.MediaSessionManager
-import android.media.session.PlaybackState
-import android.os.Handler
-import android.os.Looper
-import android.service.notification.NotificationListenerService
-import androidx.core.app.NotificationManagerCompat
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,7 +26,6 @@ data class AiResult(
 /**
  * Les fonctions IA (API Claude, avec la clé personnelle saisie dans l'appli) :
  *  - ambiance à la demande, au clavier ou à la voix (« soirée tropicale », « plus calme », « strobo ! »)
- *  - couleurs adaptées au morceau qui joue (Deezer, Spotify…)
  * L'analyse du son, elle, reste 100 % sur le téléphone (une IA en ligne serait trop lente).
  */
 object Ai {
@@ -187,72 +177,4 @@ object Ai {
         e.apply()
     }
 
-    /** L'appli a-t-elle le droit de voir le morceau en cours (accès aux notifications) ? */
-    fun canReadSongs(ctx: Context): Boolean =
-        NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
-}
-
-/**
- * Service vide, mais indispensable : c'est lui qu'on autorise dans les réglages Android
- * (« Accès aux notifications ») pour que l'appli puisse savoir quel morceau joue.
- */
-class MediaListener : NotificationListenerService()
-
-/**
- * Surveille les lecteurs de musique (Deezer, Spotify…) et prévient quand un nouveau morceau démarre.
- */
-class SongWatcher(ctx: Context, private val onSong: (String, String) -> Unit) {
-    private val msm = ctx.getSystemService(MediaSessionManager::class.java)
-    private val comp = ComponentName(ctx, MediaListener::class.java)
-    private val handler = Handler(Looper.getMainLooper())
-    private var controllers: List<MediaController> = emptyList()
-    private var last = ""
-
-    /** Un callback par lecteur, pour savoir lequel a changé. */
-    private val callbacks = HashMap<MediaController, MediaController.Callback>()
-
-    private val sessions = MediaSessionManager.OnActiveSessionsChangedListener { list -> attach(list ?: emptyList()) }
-
-    /** false si l'accès aux notifications n'a pas été donné. */
-    fun start(): Boolean = try {
-        msm.addOnActiveSessionsChangedListener(sessions, comp, handler)
-        attach(msm.getActiveSessions(comp))
-        true
-    } catch (e: SecurityException) {
-        false
-    }
-
-    fun stop() {
-        try { msm.removeOnActiveSessionsChangedListener(sessions) } catch (e: Exception) { }
-        for ((c, cb) in callbacks) c.unregisterCallback(cb)
-        callbacks.clear()
-        controllers = emptyList()
-    }
-
-    private fun attach(list: List<MediaController>) {
-        for ((c, cb) in callbacks) c.unregisterCallback(cb)
-        callbacks.clear()
-        controllers = list
-        for (c in list) {
-            val cb = object : MediaController.Callback() {
-                override fun onMetadataChanged(metadata: MediaMetadata?) = check(c)
-                override fun onPlaybackStateChanged(state: PlaybackState?) = check(c)
-            }
-            c.registerCallback(cb, handler)
-            callbacks[c] = cb
-            check(c)
-        }
-    }
-
-    /** Nouveau morceau EN LECTURE ? (on ignore un lecteur en pause) */
-    private fun check(c: MediaController) {
-        if (c.playbackState?.state != PlaybackState.STATE_PLAYING) return
-        val m = c.metadata ?: return
-        val title = m.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
-        val artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
-        val k = "$title|$artist"
-        if (k == last) return
-        last = k
-        onSong(title, artist)
-    }
 }
