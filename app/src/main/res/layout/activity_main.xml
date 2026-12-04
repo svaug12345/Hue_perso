@@ -135,6 +135,12 @@
                     android:layout_weight="1"
                     android:text="Micro" />
             </LinearLayout>
+            <CheckBox
+                android:id="@+id/chkHalf"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Demi-tempo : réagir un battement sur deux" />
         </LinearLayout>
 
         <!-- Effet -->

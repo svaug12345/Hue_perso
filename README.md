@@ -7,6 +7,12 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v1.2.0
+- Effet **Stroboscope** : flash plein pot sur chaque battement, noir entre deux
+- Effet **Explosion** : calme et tamisé, puis tout part d'un coup au « drop » de la musique
+- Option **Demi-tempo** : un battement sur deux
+- Palettes **d'une seule couleur** : Rouge, Orange, Or, Vert, Turquoise, Bleu, Violet, Rose, Blanc
+
 ## Nouveautés v1.1.0
 - Réglage du pont caché une fois connecté (⚙ en haut à droite pour le retrouver)
 - Lampes rangées par **pièce** (celles de l'appli Philips Hue) : cocher une ou plusieurs pièces entières, ou des lampes au choix
@@ -25,9 +31,13 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - **Pulsation** : changement de couleur + flash à chaque battement, la luminosité suit le volume.
 - **Arc-en-ciel** : toutes les couleurs défilent, plus vite quand c'est fort.
 - **Ambiance douce** : transitions lentes, la couleur dépend des basses / aigus.
+- **Stroboscope** : flash sur chaque battement, noir entre deux (attention aux personnes sensibles).
+- **Explosion** : lumière tamisée, puis explosion de couleurs quand la musique « part ».
 
 ## Assortiments de couleurs
-Fête, Noël, Feu, Coucher de soleil, Océan, Forêt, Néon, Disco, Bonbon, Tropical, Club (rouge et bleu), SV (teal).
+Multicolores : Fête, Noël, Feu, Coucher de soleil, Océan, Forêt, Néon, Disco, Bonbon, Tropical, Club (rouge et bleu), SV (teal).
+
+Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise, Bleu, Violet, Rose, Blanc.
 
 ## Fichiers
 | Fichier | Rôle |

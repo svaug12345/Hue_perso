@@ -38,6 +38,9 @@ object ShowEngine {
     @Volatile var maxBri = 254
         set(v) { field = v; show?.maxBri = v }
     @Volatile var restore = true
+    /** Demi-tempo : on ne garde qu'un battement sur deux (ambiance plus posée). */
+    @Volatile var halfTempo = false
+    private var beatNo = 0
 
     // ---- Abonnements de l'écran (null quand l'appli est en arrière-plan)
     @Volatile var onFrame: ((AudioFrame, Int) -> Unit)? = null
@@ -64,7 +67,13 @@ object ShowEngine {
             val a = AudioAnalyzer(
                 onFrame = { f ->
                     // Tempo tapé : c'est l'horloge qui décide des battements, pas le micro
-                    val frame = if (tempo.periodMs > 0) f.copy(beat = tempo.beatNow()) else f
+                    var beat = if (tempo.periodMs > 0) tempo.beatNow() else f.beat
+                    // Demi-tempo : 1 battement sur 2 (on garde le 1er, le 3e, le 5e…)
+                    if (beat) {
+                        beatNo++
+                        if (halfTempo && beatNo % 2 == 0) beat = false
+                    }
+                    val frame = if (beat == f.beat) f else f.copy(beat = beat)
                     s.onFrame(frame)
                     onFrame?.invoke(frame, s.screenColor)
                 },

@@ -23,6 +23,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -185,6 +186,17 @@ class MainActivity : AppCompatActivity() {
     private fun setupPalettes() {
         val current = prefs.getInt("palette", 0)
         Palettes.all.forEachIndexed { i, p ->
+            // Petits intertitres : "Multicolores" puis "Une seule couleur"
+            // (un RadioGroup accepte d'autres vues : seuls les RadioButton comptent)
+            if (i == 0 || p.mono != Palettes.all[i - 1].mono) {
+                val title = TextView(this).apply {
+                    text = if (p.mono) "Une seule couleur" else "Multicolores"
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                    textSize = 13f
+                    setPadding(0, dp(if (i == 0) 4f else 14f), 0, dp(2f))
+                }
+                b.rgPalette.addView(title)
+            }
             val rb = RadioButton(this).apply {
                 id = View.generateViewId()
                 text = p.name
@@ -209,7 +221,8 @@ class MainActivity : AppCompatActivity() {
         val c = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         p.hues.forEachIndexed { i, h ->
-            paint.color = Color.HSVToColor(floatArrayOf(h.toFloat(), 1f, 1f))
+            // La saturation de la palette : vif, pastel ou blanc
+            paint.color = Color.HSVToColor(floatArrayOf(h.toFloat(), p.sats[i] / 254f, 1f))
             c.drawCircle(i * (size + gap) + size / 2f, size / 2f, size / 2f, paint)
         }
         return BitmapDrawable(resources, bmp)
@@ -261,6 +274,12 @@ class MainActivity : AppCompatActivity() {
         b.btnSlower.setOnClickListener { tempo.nudge(-1); refreshTempo() }
         b.btnFaster.setOnClickListener { tempo.nudge(+1); refreshTempo() }
         b.btnAuto.setOnClickListener { tempo.clear(); refreshTempo() }
+        b.chkHalf.isChecked = prefs.getBoolean("half", false)
+        ShowEngine.halfTempo = b.chkHalf.isChecked
+        b.chkHalf.setOnCheckedChangeListener { _, c ->
+            prefs.edit().putBoolean("half", c).apply()
+            ShowEngine.halfTempo = c
+        }
         refreshTempo()
     }
 

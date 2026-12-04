@@ -14,15 +14,39 @@ enum class Mode(val label: String, val info: String) {
         "Toutes les couleurs défilent, plus vite quand la musique est forte ; les battements font des sauts. (N'utilise pas la palette.)"),
     AMBIANCE("Ambiance douce",
         "Transitions lentes : les basses donnent les premières couleurs de la palette, les aigus les dernières. Idéal pour un dîner."),
+    STROBE("Stroboscope",
+        "Flash plein pot sur chaque battement, noir entre deux. Toutes les lampes ensemble. ⚠️ À éviter avec des personnes sensibles aux flashs."),
+    EXPLOSION("Explosion",
+        "Lumière calme et tamisée… puis quand la musique part d'un coup (le « drop »), tout s'allume en grand et les couleurs s'emballent pendant quelques secondes."),
 }
 
-/** Une palette = une liste de teintes en degrés (0 rouge, 60 jaune, 120 vert, 240 bleu, 300 rose). */
-class Palette(val name: String, val hues: IntArray)
+/**
+ * Une palette = des teintes en degrés (0 rouge, 60 jaune, 120 vert, 240 bleu, 300 rose)
+ * et, pour chacune, une saturation (254 = couleur vive, 100 = pastel, 0 = blanc).
+ */
+class Palette(
+    val name: String,
+    val hues: IntArray,
+    val sats: IntArray = IntArray(hues.size) { 254 },
+    val mono: Boolean = false,
+)
 
 object Palettes {
-    // Assortiments pensés pour la musique : les couleurs voisines se marient bien,
-    // et l'ordre compte (en Pulsation, on passe de l'une à la suivante à chaque battement).
+    /**
+     * Palette d'une seule couleur : la même teinte, légèrement décalée (±8°),
+     * en version vive / pastel pour que ça bouge quand même.
+     */
+    private fun mono(name: String, h: Int) = Palette(
+        name,
+        intArrayOf(h, (h + 352) % 360, h, (h + 8) % 360, h),
+        intArrayOf(254, 170, 254, 110, 210),
+        mono = true,
+    )
+
+    // ⚠️ L'ordre compte : l'appli enregistre le NUMÉRO de la palette choisie.
+    // Toujours ajouter les nouvelles palettes à la fin.
     val all = listOf(
+        // --- Multicolores (en Pulsation, on passe de l'une à la suivante à chaque battement)
         Palette("Fête", intArrayOf(0, 30, 55, 120, 180, 220, 275, 320)),
         Palette("Noël", intArrayOf(0, 120, 45, 0, 140, 40)),
         Palette("Feu", intArrayOf(0, 15, 30, 45, 340)),
@@ -35,6 +59,16 @@ object Palettes {
         Palette("Tropical", intArrayOf(165, 30, 330, 55, 195)),
         Palette("Club (rouge et bleu)", intArrayOf(0, 240, 0, 230, 350, 250)),
         Palette("SV (teal)", intArrayOf(175, 165, 190, 150, 200)),
+        // --- Une seule couleur
+        mono("Rouge", 0),
+        mono("Orange", 25),
+        mono("Or", 45),
+        mono("Vert", 120),
+        mono("Turquoise", 172),
+        mono("Bleu", 230),
+        mono("Violet", 275),
+        mono("Rose", 320),
+        Palette("Blanc (chaud à pur)", intArrayOf(35, 35, 35, 30, 35), intArrayOf(0, 70, 0, 130, 35), mono = true),
     )
 }
 
@@ -71,7 +105,7 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
             if (sentBri < 0) return true
             var dh = abs(hue - sentHue)
             if (dh > 32768) dh = 65536 - dh   // la teinte fait le tour (rouge = 0 = 65535)
-            return dh > 400 || abs(bri - sentBri) > 8 || sat != sentSat
+            return dh > 400 || abs(bri - sentBri) > 8 || abs(sat - sentSat) > 10
         }
 
         fun toJson(): JSONObject {
@@ -90,11 +124,15 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
 
     // État des effets
     private var colorIdx = 0
+    private var beatCount = 0
     private var rainbow = 0f        // position dans l'arc-en-ciel, en degrés
-    private var level = 0f          // volume lissé (rapide)
-    private var slowLevel = 0f      // volume lissé (lent, pour l'ambiance)
+    private var level = 0f          // volume lissé (rapide, ~0,1 s)
+    private var slowLevel = 0f      // volume lissé (lent, ~0,5 s)
+    private var calmLevel = 0f      // volume "de fond" (très lent, ~3 s) pour repérer le drop
     private var flash = 0f          // 1 au battement, puis redescend
     private var ambPos = 0f         // 0 = plutôt basses, 1 = plutôt aigus
+    private var burst = 0f          // Explosion : 1 au drop, redescend en ~5 s
+    private var lastDrop = 0L
 
     fun start() {
         running = true
@@ -114,18 +152,23 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
         if (n == 0) return
         level = level * 0.7f + f.level * 0.3f
         slowLevel = slowLevel * 0.95f + f.level * 0.05f
+        calmLevel = calmLevel * 0.992f + f.level * 0.008f
         flash = if (f.beat) 1f else flash * 0.85f
-        val hues = palette.hues
+        if (f.beat) beatCount++
+        val p = palette
+        val size = p.hues.size
+        if (colorIdx >= size) colorIdx = 0   // on vient peut-être de passer à une palette plus courte
 
         synchronized(lock) {
             when (mode) {
                 Mode.PULSE -> {
-                    if (f.beat) colorIdx = (colorIdx + 1) % hues.size
+                    if (f.beat) colorIdx = (colorIdx + 1) % size
                     for (i in 0 until n) {
                         val t = targets[i]
                         // Chaque lampe prend la couleur suivante de la palette : décalées entre elles
-                        t.hue = degToHue(hues[(colorIdx + i) % hues.size].toFloat())
-                        t.sat = 254
+                        val k = (colorIdx + i) % size
+                        t.hue = degToHue(p.hues[k].toFloat())
+                        t.sat = p.sats[k]
                         t.bri = briFrom(max(level * 0.7f, flash))
                         t.tt = if (f.beat) 0 else 2
                         if (f.beat) t.urgent = true
@@ -147,20 +190,80 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
                     val total = f.bass + f.mid + f.treble + 0.001f
                     val pos = (f.mid * 0.5f + f.treble) / total
                     ambPos = ambPos * 0.97f + pos * 0.03f
-                    val k = (ambPos * (hues.size - 1)).roundToInt()
+                    val base = (ambPos * (size - 1)).roundToInt()
                     for (i in 0 until n) {
                         val t = targets[i]
-                        t.hue = degToHue(hues[(k + i) % hues.size].toFloat())
-                        t.sat = 220
+                        val k = (base + i) % size
+                        t.hue = degToHue(p.hues[k].toFloat())
+                        t.sat = p.sats[k] * 7 / 8
                         t.bri = briFrom(0.3f + 0.7f * slowLevel)
                         t.tt = 6
                     }
                 }
+                Mode.STROBE -> {
+                    // Toutes les lampes ensemble : couleur suivante à chaque flash
+                    if (f.beat) colorIdx = (colorIdx + 1) % size
+                    val lit = flash > 0.45f   // allumé ~0,1 s après le battement, puis noir
+                    for (i in 0 until n) {
+                        val t = targets[i]
+                        t.hue = degToHue(p.hues[colorIdx].toFloat())
+                        t.sat = p.sats[colorIdx]
+                        t.bri = if (lit) briFrom(1f) else briFrom(0f)
+                        t.tt = 0          // pas de fondu : coupé net
+                        if (f.beat) t.urgent = true
+                    }
+                }
+                Mode.EXPLOSION -> explosion(f, n, p)
             }
             val t0 = targets[0]
             screenColor = Color.HSVToColor(
                 floatArrayOf(t0.hue * 360f / 65535f, t0.sat / 254f, 0.35f + 0.65f * t0.bri / 254f)
             )
+        }
+    }
+
+    /**
+     * Effet Explosion :
+     *  - phase calme : lumière tamisée, une seule couleur qui change lentement (tous les 8 battements)
+     *  - drop = le volume bondit bien au-dessus du volume "de fond" des 3 dernières secondes
+     *    → flash blanc sur toutes les lampes, puis ~5 s de couleurs qui changent à chaque battement
+     */
+    private fun explosion(f: AudioFrame, n: Int, p: Palette) {
+        val size = p.hues.size
+        val now = System.currentTimeMillis()
+        burst *= 0.995f
+        var drop = false
+        if (level > 0.55f && level > calmLevel * 1.6f && now - lastDrop > 6000 && burst < 0.3f) {
+            drop = true
+            burst = 1f
+            lastDrop = now
+            flash = 1f
+        }
+        val wild = burst > 0.25f
+        if (wild) {
+            if (f.beat) colorIdx = (colorIdx + 1) % size
+        } else if (f.beat && beatCount % 8 == 0) {
+            colorIdx = (colorIdx + 1) % size
+        }
+        val white = now - lastDrop < 250   // le tout premier instant du drop : flash blanc
+        for (i in 0 until n) {
+            val t = targets[i]
+            if (white) {
+                t.hue = degToHue(40f); t.sat = 0; t.bri = briFrom(1f); t.tt = 0; t.urgent = true
+            } else if (wild) {
+                val k = (colorIdx + i) % size
+                t.hue = degToHue(p.hues[k].toFloat())
+                t.sat = p.sats[k]
+                t.bri = briFrom(max(flash, 0.5f * burst + 0.5f * level))
+                t.tt = if (f.beat) 0 else 1
+                if (f.beat) t.urgent = true
+            } else {
+                t.hue = degToHue(p.hues[colorIdx].toFloat())
+                t.sat = p.sats[colorIdx] * 3 / 4
+                t.bri = briFrom(0.08f + 0.3f * slowLevel)
+                t.tt = 8   // fondus lents
+            }
+            if (drop) t.urgent = true
         }
     }
 
