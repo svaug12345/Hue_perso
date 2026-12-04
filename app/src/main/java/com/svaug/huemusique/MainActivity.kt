@@ -120,6 +120,7 @@ class MainActivity : AppCompatActivity() {
             ShowEngine.autoChain = c
         }
         b.btnStart.setOnClickListener { if (ShowEngine.playing) ShowEngine.stop(this) else tryStart() }
+        b.btnCream.setOnClickListener { creamStop() }
 
         applySettings()
         refresh()
@@ -174,7 +175,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshTempo() {
         if (tempo.periodMs > 0) {
-            b.txtTempo.text = "${tempo.bpm} BPM, tapé à la main. « Micro » pour revenir à la détection automatique."
+            b.txtTempo.text = "${tempo.bpm} BPM, tapé à la main. « ✕ Annuler » (ou appui long sur le gros bouton) pour revenir à la détection automatique."
             b.btnTap.text = "♩ ${tempo.bpm} BPM — tape pour corriger"
         } else {
             b.txtTempo.text = "Détecté au micro. Si les lampes ne tombent pas pile, tape 4 fois en rythme sur le bouton."
@@ -381,6 +382,8 @@ class MainActivity : AppCompatActivity() {
         b.btnSlower.setOnClickListener { tempo.nudge(-1); refreshTempo() }
         b.btnFaster.setOnClickListener { tempo.nudge(+1); refreshTempo() }
         b.btnAuto.setOnClickListener { tempo.clear(); refreshTempo() }
+        // Appui long sur le gros bouton = annuler aussi le tempo tapé
+        b.btnTap.setOnLongClickListener { tempo.clear(); refreshTempo(); toast("Tempo tapé annulé : retour à la détection automatique."); true }
         // ½ / normal / ×2 (ancienne case "demi-tempo" reprise si elle était cochée)
         val mul = prefs.getInt("tempoMul", if (prefs.getBoolean("half", false)) -1 else 0)
         ShowEngine.tempoMul = mul
@@ -585,6 +588,22 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Annuler", null)
             .show()
+    }
+
+    /**
+     * Stop « crème tamisée » : arrête la musique-lumière et passe les lampes en blanc chaud doux.
+     * Hors spectacle, ça marche aussi : les lampes choisies passent directement en crème.
+     */
+    private fun creamStop() {
+        if (ShowEngine.playing) {
+            ShowEngine.stop(this, cream = true)
+            return
+        }
+        val br = bridge ?: return toast("Connecte d'abord le pont.")
+        val ids = selectedIds().toList()
+        if (ids.isEmpty()) return toast("Choisis d'abord des lampes.")
+        previewSaved = null   // pas de retour en arrière d'un aperçu de palette
+        io.execute { for (id in ids) try { br.cream(id) } catch (e: Exception) { } }
     }
 
     // ---------------------------------------------------------------- mode DJ

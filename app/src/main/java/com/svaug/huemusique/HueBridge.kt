@@ -233,6 +233,11 @@ class HueBridge(val ip: String, var user: String?) {
         call("PUT", "/api/$user/lights/$id/state", state)
     }
 
+    /** Lumière "crème tamisée" : blanc chaud (2 500 K), à ~30 %, avec un fondu de 1,5 s. */
+    fun cream(id: String) {
+        setState(id, JSONObject().put("on", true).put("ct", 400).put("bri", 76).put("transitiontime", 15))
+    }
+
     fun restore(id: String, state: JSONObject) {
         // Une lampe éteinte refuse qu'on change sa couleur : on se contente de l'éteindre
         if (!state.optBoolean("on")) setState(id, JSONObject().put("on", false))

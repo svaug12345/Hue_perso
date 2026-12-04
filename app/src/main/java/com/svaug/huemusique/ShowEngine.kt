@@ -258,7 +258,11 @@ object ShowEngine {
         onFrame?.invoke(frame, s.screenColor, shownBpm)
     }
 
-    fun stop(ctx: Context) {
+    /**
+     * @param cream true = au lieu de remettre les lampes comme avant,
+     *              on les passe en lumière crème tamisée (bouton « Stop crème »)
+     */
+    fun stop(ctx: Context, cream: Boolean = false) {
         if (!playing) return
         playing = false
         val app = ctx.applicationContext
@@ -281,7 +285,11 @@ object ShowEngine {
             projection = null
             captureData = null
             val br = bridge
-            if (restoreNow && br != null) {
+            if (br != null && cream) {
+                for (id in saved.keys) {
+                    try { br.cream(id) } catch (e: Exception) { }
+                }
+            } else if (restoreNow && br != null) {
                 for ((id, st) in saved) {
                     try { br.restore(id, st) } catch (e: Exception) { }
                 }

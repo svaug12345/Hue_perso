@@ -28,6 +28,7 @@ class ShowService : Service() {
     companion object {
         const val ACTION_STOP = "com.svaug.huemusique.STOP"
         const val ACTION_NEXT = "com.svaug.huemusique.NEXT"
+        const val ACTION_CREAM = "com.svaug.huemusique.CREAM"
         private const val CHANNEL = "spectacle"
         private const val NOTIF_ID = 1
     }
@@ -39,6 +40,11 @@ class ShowService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Bouton "Arrêter" de la notification
+        if (intent?.action == ACTION_CREAM) {
+            ShowEngine.stop(this, cream = true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             ShowEngine.stop(this)
             stopSelf()
@@ -70,6 +76,11 @@ class ShowService : Service() {
             Intent(this, ShowService::class.java).setAction(ACTION_NEXT),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val cream = PendingIntent.getService(
+            this, 3,
+            Intent(this, ShowService::class.java).setAction(ACTION_CREAM),
+            PendingIntent.FLAG_IMMUTABLE
+        )
         val notif = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle("Hue Musique")
@@ -78,6 +89,7 @@ class ShowService : Service() {
             .setOngoing(true)
             .addAction(0, "Effet suivant", next)
             .addAction(0, "Arrêter", stop)
+            .addAction(0, "Crème", cream)
             .build()
         // Type "microphone" : obligatoire depuis Android 14 pour écouter en arrière-plan.
         // + type "mediaProjection" si on écoute le son du téléphone (Deezer…)

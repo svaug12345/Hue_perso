@@ -85,6 +85,15 @@
             android:layout_marginTop="12dp"
             android:textSize="18sp" />
 
+        <!-- Stop "crème tamisée" : arrête et met une lumière blanc chaud douce -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCream"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="6dp"
+            android:text="☾  Stop · lumière crème tamisée" />
+
         <!-- Lampes -->
         <LinearLayout style="@style/Card">
             <TextView style="@style/CardTitle" android:text="Pièces et lampes" />
@@ -175,7 +184,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:text="Micro" />
+                    android:text="✕ Annuler" />
             </LinearLayout>
             <!-- Vitesse de réaction : un battement sur deux, normal, ou deux fois plus -->
             <RadioGroup
