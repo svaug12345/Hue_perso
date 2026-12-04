@@ -7,6 +7,13 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v1.1.0
+- Réglage du pont caché une fois connecté (⚙ en haut à droite pour le retrouver)
+- Lampes rangées par **pièce** (celles de l'appli Philips Hue) : cocher une ou plusieurs pièces entières, ou des lampes au choix
+- Chaque lampe cochée **s'allume brièvement** pour la repérer
+- **Luminosité minimale** réglable (en plus de la maximale)
+- Le spectacle **continue en arrière-plan** (écran éteint, autre appli) : notification avec bouton « Arrêter »
+
 ## Utilisation
 1. **Connecter le pont** : l'appli le trouve toute seule, puis on appuie sur le bouton rond du pont.
 2. **Choisir les lampes** qui dansent.
@@ -26,6 +33,8 @@ Fête, Noël, Feu, Coucher de soleil, Océan, Forêt, Néon, Disco, Bonbon, Trop
 | Fichier | Rôle |
 |---|---|
 | `MainActivity.kt` | l'écran et les réglages |
+| `ShowEngine.kt` | le moteur du spectacle, indépendant de l'écran |
+| `ShowService.kt` | service au premier plan (micro en arrière-plan, notification) |
 | `HueBridge.kt` | dialogue avec le pont Hue (découverte, association, lampes) |
 | `AudioAnalyzer.kt` | micro + FFT + détection des battements |
 | `TempoClock.kt` | tempo tapé à la main |
@@ -38,5 +47,4 @@ GitHub Actions compile l'APK à chaque push → onglet **Releases** du dépôt.
 
 ## Idées pour la suite
 - API **Entertainment** de Hue (flux en continu, 25 images/s, beaucoup plus fluide)
-- Continuer à tourner écran éteint (service au premier plan)
 - Palettes personnalisées

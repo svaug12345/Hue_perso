@@ -47,7 +47,8 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
 
     @Volatile var mode = Mode.PULSE
     @Volatile var palette = Palettes.all[0]
-    /** Luminosité maximale (1 à 254, l'échelle du pont). */
+    /** Luminosités minimale et maximale (1 à 254, l'échelle du pont). */
+    @Volatile var minBri = 1
     @Volatile var maxBri = 254
     /** Couleur affichée à l'écran (celle de la 1re lampe). */
     @Volatile var screenColor: Int = Color.parseColor("#3CC2B8")
@@ -204,6 +205,10 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
         return (deg / 360f * 65535f).roundToInt()
     }
 
-    private fun briFrom(x: Float): Int =
-        (1 + x.coerceIn(0f, 1f) * (maxBri - 1)).roundToInt().coerceIn(1, 254)
+    /** 0 → luminosité min, 1 → luminosité max (si min > max, on les inverse). */
+    private fun briFrom(x: Float): Int {
+        val lo = minOf(minBri, maxBri)
+        val hi = maxOf(minBri, maxBri)
+        return (lo + x.coerceIn(0f, 1f) * (hi - lo)).roundToInt().coerceIn(1, 254)
+    }
 }

@@ -30,6 +30,37 @@
                 android:layout_height="wrap_content"
                 android:textColor="@color/muted"
                 android:textSize="13sp" />
+            <!-- ⚙ : affiche / masque le réglage du pont (caché une fois connecté) -->
+            <TextView
+                android:id="@+id/btnSettings"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="⚙"
+                android:textColor="@color/muted"
+                android:textSize="22sp" />
+        </LinearLayout>
+
+        <!-- Pont Hue -->
+        <LinearLayout
+            android:id="@+id/cardBridge"
+            style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Pont Hue" />
+            <TextView
+                android:id="@+id/txtBridge"
+                style="@style/Muted" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBridge"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+            <TextView
+                style="@style/Muted"
+                android:text="Appui long : taper l'adresse IP du pont à la main"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- Le visuel : rond couleur + barres des fréquences -->
@@ -45,6 +76,21 @@
             android:layout_height="64dp"
             android:layout_marginTop="12dp"
             android:textSize="18sp" />
+
+        <!-- Lampes -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Pièces et lampes" />
+            <TextView
+                android:id="@+id/txtLamps"
+                style="@style/Muted" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLamps"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Choisir les pièces et les lampes" />
+        </LinearLayout>
 
         <!-- Tempo tapé -->
         <LinearLayout style="@style/Card">
@@ -127,6 +173,15 @@
                 android:layout_height="wrap_content"
                 android:max="100" />
             <TextView
+                android:id="@+id/txtMin"
+                style="@style/Muted"
+                android:layout_marginTop="8dp" />
+            <SeekBar
+                android:id="@+id/seekMin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="100" />
+            <TextView
                 android:id="@+id/txtBri"
                 style="@style/Muted"
                 android:layout_marginTop="8dp" />
@@ -143,43 +198,10 @@
                 android:text="Remettre les lampes comme avant à l'arrêt" />
         </LinearLayout>
 
-        <!-- Pont Hue -->
-        <LinearLayout style="@style/Card">
-            <TextView style="@style/CardTitle" android:text="Pont Hue" />
-            <TextView
-                android:id="@+id/txtBridge"
-                style="@style/Muted" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnBridge"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp" />
-            <TextView
-                style="@style/Muted"
-                android:text="Appui long : taper l'adresse IP du pont à la main"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Lampes -->
-        <LinearLayout style="@style/Card">
-            <TextView style="@style/CardTitle" android:text="Lampes" />
-            <TextView
-                android:id="@+id/txtLamps"
-                style="@style/Muted" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnLamps"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Choisir les lampes" />
-        </LinearLayout>
-
         <TextView
             style="@style/Muted"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="24dp"
-            android:text="Astuce : pose le téléphone près de l'enceinte, écran allumé. L'appli écoute la musique avec le micro : ça marche avec Spotify, la radio, la télé…" />
+            android:text="Astuce : pose le téléphone près de l'enceinte. Tu peux éteindre l'écran ou changer d'appli, le spectacle continue (notification pour l'arrêter). L'appli écoute la musique avec le micro : ça marche avec Spotify, la radio, la télé…" />
     </LinearLayout>
 </ScrollView>

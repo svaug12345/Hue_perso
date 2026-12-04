@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Écouter la musique avec le micro du téléphone -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Continuer en arrière-plan : service au premier plan de type "micro" + sa notification -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Garder le processeur et le Wi-Fi éveillés écran éteint -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="true"
@@ -18,11 +24,18 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Le service qui fait tourner le spectacle en arrière-plan -->
+        <service
+            android:name=".ShowService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 </manifest>

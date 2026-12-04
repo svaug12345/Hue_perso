@@ -6,18 +6,22 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,33 +29,35 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.svaug.huemusique.databinding.ActivityMainBinding
-import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * L'écran unique de l'appli : connexion au pont, choix des lampes, de l'effet,
- * des couleurs, tempo tapé et bouton Lancer / Arrêter.
+ * L'écran de l'appli : pièces et lampes, effet, couleurs, tempo tapé, réglages
+ * et bouton Lancer / Arrêter. Le spectacle lui-même tourne dans ShowEngine,
+ * ce qui lui permet de continuer quand on quitte l'écran.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
     private val prefs by lazy { getSharedPreferences("hue", MODE_PRIVATE) }
 
-    /** Un seul fil pour tout ce qui parle au réseau : les ordres s'exécutent dans l'ordre. */
+    /** Fil pour le réseau côté écran (recherche du pont, liste des lampes, flashs). */
     private val io = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
 
     @Volatile private var bridge: HueBridge? = null
-    @Volatile private var analyzer: AudioAnalyzer? = null
-    @Volatile private var show: LightShow? = null
-    @Volatile private var saved: Map<String, JSONObject> = emptyMap()
     @Volatile private var pairingCancelled = false
-    private var playing = false
-    private val tempo = TempoClock()
+    /** Réglage du pont affiché ? (caché d'office une fois connecté) */
+    private var showBridge = false
+    private val tempo get() = ShowEngine.tempo
 
-    /** Demande de la permission micro (Android affiche sa propre fenêtre). */
+    /** Permission micro, puis permission notification (Android 13+), puis lancement. */
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) startShow() else toast("Sans le micro, l'appli ne peut pas entendre la musique.")
+        if (ok) askNotifThenStart() else toast("Sans le micro, l'appli ne peut pas entendre la musique.")
+    }
+    private val askNotif = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Même refusée, le spectacle marche : la notification est juste invisible
+        startShow()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,25 +71,51 @@ class MainActivity : AppCompatActivity() {
         val user = prefs.getString("user", null)
         if (ip != null && user != null) bridge = HueBridge(ip, user)
 
+        // Les réglages enregistrés sont recopiés dans le moteur
+        ShowEngine.mode = currentMode()
+        ShowEngine.palette = currentPalette()
+        ShowEngine.restore = prefs.getBoolean("restore", true)
+
         setupModes()
         setupPalettes()
         setupSliders()
         setupTempo()
-        b.chkRestore.isChecked = prefs.getBoolean("restore", true)
-        b.chkRestore.setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("restore", c).apply() }
+        b.chkRestore.isChecked = ShowEngine.restore
+        b.chkRestore.setOnCheckedChangeListener { _, c ->
+            prefs.edit().putBoolean("restore", c).apply()
+            ShowEngine.restore = c
+        }
 
+        b.btnSettings.setOnClickListener { showBridge = !showBridge; refresh() }
         b.btnBridge.setOnClickListener { searchBridge() }
         b.btnBridge.setOnLongClickListener { askIp(); true }
         b.btnLamps.setOnClickListener { chooseLamps() }
-        b.btnStart.setOnClickListener { if (playing) stopShow() else tryStart() }
+        b.btnStart.setOnClickListener { if (ShowEngine.playing) ShowEngine.stop(this) else tryStart() }
 
         applySettings()
         refresh()
     }
 
+    /** On s'abonne au moteur seulement quand l'écran est visible (inutile de dessiner sinon). */
+    override fun onResume() {
+        super.onResume()
+        ShowEngine.onFrame = { f, c -> ui.post { b.visu.update(f, c) } }
+        ShowEngine.onState = { ui.post { refresh(); if (!ShowEngine.playing) b.visu.reset() } }
+        ShowEngine.onError = { msg -> ui.post { toast(msg) } }
+        refresh()
+        refreshTempo()
+    }
+
+    override fun onPause() {
+        ShowEngine.onFrame = null
+        ShowEngine.onState = null
+        ShowEngine.onError = null
+        super.onPause()
+    }
+
     override fun onDestroy() {
-        if (playing) stopShow()
-        io.shutdown()   // laisse finir la remise en état des lampes
+        // On n'arrête PAS le spectacle : il continue en arrière-plan
+        io.shutdown()
         super.onDestroy()
     }
 
@@ -91,16 +123,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         val br = bridge
+        b.cardBridge.visibility = if (br == null || showBridge) View.VISIBLE else View.GONE
         b.txtBridge.text = if (br == null) "Pas encore connecté" else "Connecté au pont ${br.ip}"
         b.btnBridge.text = if (br == null) "Connecter le pont" else "Changer de pont"
-        val n = selectedIds().size
-        b.txtLamps.text = when (n) {
-            0 -> "Aucune lampe choisie"
-            1 -> "1 lampe choisie"
-            else -> "$n lampes choisies"
-        }
+        b.txtLamps.text = if (selectedIds().isEmpty()) "Aucune lampe choisie"
+                          else prefs.getString("lampsLabel", null) ?: "${selectedIds().size} lampe(s)"
         b.btnLamps.isEnabled = br != null
-        b.btnStart.text = if (playing) "■  Arrêter" else "▶  Lancer la musique-lumière"
+        b.btnStart.text = if (ShowEngine.playing) "■  Arrêter" else "▶  Lancer la musique-lumière"
     }
 
     private fun refreshTempo() {
@@ -119,6 +148,8 @@ class MainActivity : AppCompatActivity() {
     private fun toast(m: String) {
         Toast.makeText(this, m, Toast.LENGTH_LONG).show()
     }
+
+    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
 
     private fun selectedIds(): Set<String> = prefs.getStringSet("lamps", emptySet()) ?: emptySet()
 
@@ -146,7 +177,7 @@ class MainActivity : AppCompatActivity() {
             val m = Mode.valueOf(g.findViewById<View>(id).tag as String)
             prefs.edit().putString("mode", m.name).apply()
             b.txtModeInfo.text = m.info
-            show?.mode = m
+            ShowEngine.mode = m
         }
     }
 
@@ -166,15 +197,14 @@ class MainActivity : AppCompatActivity() {
         b.rgPalette.setOnCheckedChangeListener { g, id ->
             val i = g.findViewById<View>(id).tag as Int
             prefs.edit().putInt("palette", i).apply()
-            show?.palette = Palettes.all[i]
+            ShowEngine.palette = Palettes.all[i]
         }
     }
 
     /** Dessine une rangée de pastilles rondes, une par couleur de la palette. */
     private fun swatch(p: Palette): BitmapDrawable {
-        val d = resources.displayMetrics.density
-        val size = (18 * d).toInt()
-        val gap = (5 * d).toInt()
+        val size = dp(18f)
+        val gap = dp(5f)
         val bmp = Bitmap.createBitmap(p.hues.size * (size + gap), size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -187,24 +217,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSliders() {
         b.seekSens.progress = prefs.getInt("sens", 50)
+        b.seekMin.progress = prefs.getInt("min", 0)
         b.seekBri.progress = prefs.getInt("bri", 100)
         val listener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                // Le min ne peut pas dépasser le max (et inversement)
+                if (fromUser && seekBar == b.seekMin && progress > b.seekBri.progress) b.seekBri.progress = progress
+                if (fromUser && seekBar == b.seekBri && progress < b.seekMin.progress) b.seekMin.progress = progress
                 applySettings()
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                prefs.edit().putInt("sens", b.seekSens.progress).putInt("bri", b.seekBri.progress).apply()
+                prefs.edit()
+                    .putInt("sens", b.seekSens.progress)
+                    .putInt("min", b.seekMin.progress)
+                    .putInt("bri", b.seekBri.progress)
+                    .apply()
             }
         }
         b.seekSens.setOnSeekBarChangeListener(listener)
+        b.seekMin.setOnSeekBarChangeListener(listener)
         b.seekBri.setOnSeekBarChangeListener(listener)
     }
 
+    /** % de l'écran → échelle du pont (1 à 254). */
+    private fun pctToBri(p: Int) = 1 + p * 253 / 100
+
     private fun applySettings() {
-        analyzer?.sensitivity = b.seekSens.progress / 100f
-        show?.maxBri = 20 + b.seekBri.progress * 234 / 100
+        ShowEngine.sensitivity = b.seekSens.progress / 100f
+        ShowEngine.minBri = pctToBri(b.seekMin.progress)
+        ShowEngine.maxBri = pctToBri(b.seekBri.progress)
         b.txtSens.text = "Sensibilité aux battements : ${b.seekSens.progress} %"
+        b.txtMin.text = "Luminosité minimale : ${b.seekMin.progress} %"
         b.txtBri.text = "Luminosité maximale : ${b.seekBri.progress} %"
     }
 
@@ -245,8 +289,7 @@ class MainActivity : AppCompatActivity() {
             setText(prefs.getString("ip", ""))
         }
         val box = FrameLayout(this).apply {
-            val p = (20 * resources.displayMetrics.density).toInt()
-            setPadding(p, 0, p, 0)
+            setPadding(dp(20f), 0, dp(20f), 0)
             addView(input)
         }
         MaterialAlertDialogBuilder(this).setTitle("Adresse IP du pont")
@@ -292,6 +335,7 @@ class MainActivity : AppCompatActivity() {
                 if (u != null) {
                     br.user = u
                     bridge = br
+                    showBridge = false   // connecté : on range le réglage du pont
                     prefs.edit().putString("ip", ip).putString("user", u).apply()
                     toast("Pont associé !")
                     refresh()
@@ -304,36 +348,111 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- pièces et lampes
+
     private fun chooseLamps() {
         val br = bridge ?: return toast("Connecte d'abord le pont.")
         io.execute {
-            val lamps = try {
-                br.lamps()
+            val data = try {
+                Pair(br.lamps(), br.rooms())
             } catch (e: Exception) {
                 ui.post { toast("Impossible de lire les lampes : ${e.message}") }
                 return@execute
             }
-            ui.post {
-                if (lamps.isEmpty()) {
-                    toast("Aucune lampe trouvée sur ce pont.")
-                    return@post
+            ui.post { showLampDialog(br, data.first, data.second) }
+        }
+    }
+
+    /** Petit éclairage pour repérer la ou les lampes qu'on vient de cocher. */
+    private fun flash(br: HueBridge, lamps: List<Lamp>) {
+        if (ShowEngine.playing || lamps.isEmpty()) return   // pendant le spectacle, ça se verrait mal
+        io.execute { br.flash(lamps) }
+    }
+
+    /**
+     * Liste à cocher, rangée par pièce :
+     *  ☐ Salon          ← cocher la pièce coche toutes ses lampes
+     *     ☐ Lampadaire
+     *     ☐ Suspension
+     * Chaque lampe cochée s'allume brièvement pour la repérer.
+     */
+    private fun showLampDialog(br: HueBridge, lamps: List<Lamp>, rooms: List<Room>) {
+        if (lamps.isEmpty()) return toast("Aucune lampe trouvée sur ce pont.")
+        val byId = lamps.associateBy { it.id }
+        val sel = HashSet(selectedIds().filter { it in byId })
+
+        // Pièces (dans l'ordre alphabétique) + "Autres lampes" pour celles sans pièce
+        val placed = rooms.flatMap { it.lights }.toSet()
+        val groups = rooms.map { r -> r.name to r.lights.mapNotNull { byId[it] } }
+            .filter { it.second.isNotEmpty() }
+            .toMutableList()
+        val orphans = lamps.filter { it.id !in placed }
+        if (orphans.isNotEmpty()) groups.add("Autres lampes" to orphans)
+
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(8f), dp(20f), 0)
+        }
+        // Évite que cocher une pièce → coche les lampes → recoche la pièce → … en boucle
+        var syncing = false
+
+        for ((roomName, members) in groups) {
+            val roomBox = CheckBox(this).apply {
+                text = roomName
+                textSize = 17f
+                setTypeface(typeface, Typeface.BOLD)
+            }
+            list.addView(roomBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(6f) })
+
+            val lampBoxes = members.map { l ->
+                val cb = CheckBox(this).apply {
+                    text = l.name +
+                        (if (!l.color) "  (blanc seulement)" else "") +
+                        (if (!l.reachable) "  – injoignable" else "")
+                    isChecked = l.id in sel
                 }
-                val sel = selectedIds()
-                val names = lamps.map { l ->
-                    l.name + (if (!l.color) "  (blanc seulement)" else "") + (if (!l.reachable) "  – injoignable" else "")
-                }.toTypedArray()
-                val checked = BooleanArray(lamps.size) { sel.contains(lamps[it].id) }
-                MaterialAlertDialogBuilder(this).setTitle("Lampes qui dansent")
-                    .setMultiChoiceItems(names, checked) { _, i, c -> checked[i] = c }
-                    .setPositiveButton("OK") { _, _ ->
-                        val ids = lamps.indices.filter { checked[it] }.map { lamps[it].id }
-                        prefs.edit().putStringSet("lamps", HashSet(ids)).apply()
-                        refresh()
-                    }
-                    .setNegativeButton("Annuler", null)
-                    .show()
+                list.addView(cb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { marginStart = dp(28f) })
+                l to cb
+            }
+            roomBox.isChecked = lampBoxes.all { it.second.isChecked }
+
+            roomBox.setOnCheckedChangeListener { _, checked ->
+                if (syncing) return@setOnCheckedChangeListener
+                syncing = true
+                for ((l, cb) in lampBoxes) {
+                    cb.isChecked = checked
+                    if (checked) sel.add(l.id) else sel.remove(l.id)
+                }
+                syncing = false
+                if (checked) flash(br, members)
+            }
+            for ((l, cb) in lampBoxes) {
+                cb.setOnCheckedChangeListener { _, checked ->
+                    if (checked) sel.add(l.id) else sel.remove(l.id)
+                    if (syncing) return@setOnCheckedChangeListener
+                    syncing = true
+                    roomBox.isChecked = lampBoxes.all { it.second.isChecked }
+                    syncing = false
+                    if (checked) flash(br, listOf(l))
+                }
             }
         }
+
+        MaterialAlertDialogBuilder(this).setTitle("Pièces et lampes qui dansent")
+            .setView(ScrollView(this).apply { addView(list) })
+            .setPositiveButton("OK") { _, _ ->
+                // Résumé affiché à l'écran : pièces complètes + nombre de lampes
+                val fullRooms = groups.filter { (_, m) -> m.all { it.id in sel } }.map { it.first }
+                val n = sel.size
+                val count = if (n > 1) "$n lampes" else "$n lampe"
+                val label = if (fullRooms.isEmpty()) count else "${fullRooms.joinToString(", ")} · $count"
+                prefs.edit().putStringSet("lamps", HashSet(sel)).putString("lampsLabel", label).apply()
+                refresh()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 
     // ---------------------------------------------------------------- spectacle
@@ -346,61 +465,28 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startShow()
+            askNotifThenStart()
         } else {
             askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun askNotifThenStart() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean("notifAsked", false)
+        ) {
+            prefs.edit().putBoolean("notifAsked", true).apply()   // on ne redemande pas à chaque fois
+            askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startShow()
         }
     }
 
     private fun startShow() {
         val br = bridge ?: return
         val ids = selectedIds().sortedBy { it.toIntOrNull() ?: 0 }
-        playing = true
-        refresh()
-        // L'écran reste allumé : Android coupe le micro des applis en arrière-plan
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val mode = currentMode()
-        val pal = currentPalette()
-        io.execute {
-            // Photo de l'état actuel des lampes, pour les remettre comme avant à la fin
-            saved = try { br.snapshot(ids) } catch (e: Exception) { emptyMap() }
-            val s = LightShow(br, ids)
-            s.mode = mode
-            s.palette = pal
-            val a = AudioAnalyzer(
-                onFrame = { f ->
-                    // Tempo tapé : c'est l'horloge qui décide des battements, pas le micro
-                    val frame = if (tempo.periodMs > 0) f.copy(beat = tempo.beatNow()) else f
-                    s.onFrame(frame)
-                    val c = s.screenColor
-                    ui.post { b.visu.update(frame, c) }
-                },
-                onError = { msg -> ui.post { toast(msg); if (playing) stopShow() } },
-            )
-            show = s
-            analyzer = a
-            ui.post { applySettings() }
-            s.start()
-            a.start()
-        }
-    }
-
-    private fun stopShow() {
-        playing = false
-        refresh()
-        b.visu.reset()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val restore = b.chkRestore.isChecked
-        io.execute {
-            analyzer?.stop(); analyzer = null
-            show?.stop(); show = null
-            val br = bridge
-            if (restore && br != null) {
-                for ((id, st) in saved) {
-                    try { br.restore(id, st) } catch (e: Exception) { }
-                }
-            }
-            saved = emptyMap()
-        }
+        applySettings()
+        ShowEngine.start(this, br, ids)
     }
 }

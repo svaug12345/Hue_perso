@@ -14,8 +14,11 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
-/** Une lampe du pont : son numéro, son nom, si elle fait de la couleur, si elle répond. */
-data class Lamp(val id: String, val name: String, val color: Boolean, val reachable: Boolean)
+/** Une lampe du pont : son numéro, son nom, si elle fait de la couleur, si elle répond, si elle est allumée. */
+data class Lamp(val id: String, val name: String, val color: Boolean, val reachable: Boolean, val on: Boolean)
+
+/** Une pièce telle que réglée dans l'appli Philips Hue (Salon, Cuisine…) et ses lampes. */
+data class Room(val id: String, val name: String, val lights: List<String>)
 
 /**
  * Discussion avec le pont Philips Hue, via son API "v1" :
@@ -113,8 +116,40 @@ class HueBridge(val ip: String, var user: String?) {
             val l = all.getJSONObject(id)
             val st = l.optJSONObject("state") ?: JSONObject()
             // Une lampe couleur a un "hue" (teinte) ou un "xy" dans son état
-            Lamp(id, l.optString("name", "Lampe $id"), st.has("hue") || st.has("xy"), st.optBoolean("reachable", true))
+            Lamp(id, l.optString("name", "Lampe $id"), st.has("hue") || st.has("xy"),
+                st.optBoolean("reachable", true), st.optBoolean("on"))
         }.sortedBy { it.name.lowercase() }.toList()
+    }
+
+    /** Les pièces = les "groupes" de type Room du pont. */
+    fun rooms(): List<Room> {
+        val all = getObject("/api/$user/groups")
+        return all.keys().asSequence().mapNotNull { id ->
+            val g = all.getJSONObject(id)
+            if (g.optString("type") != "Room") return@mapNotNull null
+            val arr = g.optJSONArray("lights") ?: JSONArray()
+            Room(id, g.optString("name", "Pièce $id"), (0 until arr.length()).map { arr.getString(it) })
+        }.sortedBy { it.name.lowercase() }.toList()
+    }
+
+    /**
+     * Éclairage bref pour repérer une lampe :
+     * - allumée : "alert select" = elle pulse une fois
+     * - éteinte : on l'allume 0,7 s puis on la rééteint
+     */
+    fun flash(lamps: List<Lamp>) {
+        val off = lamps.filter { !it.on }
+        for (l in lamps) {
+            try {
+                if (l.on) setState(l.id, JSONObject().put("alert", "select"))
+                else setState(l.id, JSONObject().put("on", true).put("bri", 220).put("transitiontime", 0))
+            } catch (e: Exception) { }
+        }
+        if (off.isEmpty()) return
+        Thread.sleep(700)
+        for (l in off) {
+            try { setState(l.id, JSONObject().put("on", false).put("transitiontime", 0)) } catch (e: Exception) { }
+        }
     }
 
     /** Photo de l'état des lampes avant le spectacle, pour tout remettre comme avant à la fin. */
