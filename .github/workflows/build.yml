@@ -1,10 +1,15 @@
-# Compile l'APK sur les serveurs GitHub à chaque push, puis le publie dans "Releases"
-# (onglet Releases du dépôt → HueMusique-vX.Y.Z.apk à télécharger sur le téléphone).
+# Compile l'APK (installation directe) et l'AAB (format exigé par Google Play) sur les serveurs
+# GitHub à chaque push, puis les publie dans "Releases".
+# Si le secret PLAY_SERVICE_ACCOUNT_JSON existe, l'AAB est AUSSI envoyé tout seul sur Google Play
+# (canal de test fermé par défaut), avec les notes de version de play-store/whatsnew/.
 name: Build APK
 
 on:
   push:
     branches: [main]
+    # Pas de nouvelle version quand on ne touche qu'à la fiche Play Store
+    paths-ignore:
+      - "play-store/**"
   workflow_dispatch:
 
 permissions:
@@ -30,7 +35,7 @@ jobs:
       - name: Compiler l'APK
         run: |
           set -o pipefail
-          gradle assembleRelease 2>&1 | tee build.log || {
+          gradle assembleRelease bundleRelease 2>&1 | tee build.log || {
             grep -E "^e: |error:|ERROR" build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
@@ -39,18 +44,43 @@ jobs:
         id: version
         run: echo "name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
 
-      - name: Renommer l'APK
-        run: cp app/build/outputs/apk/release/app-release.apk "HueMusique-v${{ steps.version.outputs.name }}.apk"
+      - name: Renommer les fichiers
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "HueMusique-v${{ steps.version.outputs.name }}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "HueMusique-v${{ steps.version.outputs.name }}-GooglePlay.aab"
 
       - uses: actions/upload-artifact@v4
         with:
           name: HueMusique
-          path: HueMusique-*.apk
+          path: |
+            HueMusique-*.apk
+            HueMusique-*.aab
 
       - name: Publier la release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
           name: Hue Musique v${{ steps.version.outputs.name }}
-          files: HueMusique-*.apk
+          files: |
+            HueMusique-*.apk
+            HueMusique-*.aab
           make_latest: true
+
+      # ---------- Envoi automatique sur Google Play ----------
+      # Il faut le compte de service "robot-publication" (le même que pour les autres applis),
+      # autorisé pour Hue Musique dans la Play Console, et sa clé JSON rangée dans les secrets
+      # du dépôt (Settings → Secrets and variables → Actions → PLAY_SERVICE_ACCOUNT_JSON).
+      # Sans ce secret, cette étape est simplement sautée.
+      - name: Envoyer sur Google Play
+        if: env.PLAY_JSON != ''
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.svaug.huemusique
+          releaseFiles: HueMusique-*-GooglePlay.aab
+          # "alpha" = test fermé ; mettre "production" (variable PLAY_TRACK du dépôt) une fois l'accès obtenu
+          track: ${{ vars.PLAY_TRACK || 'alpha' }}
+          status: completed
+          whatsNewDirectory: play-store/whatsnew
