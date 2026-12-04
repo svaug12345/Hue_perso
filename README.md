@@ -7,6 +7,21 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.0.0 — l'appli repensée
+Même moteur (écoute, effets, mode fluide, arrière-plan), interface entièrement refaite :
+- **Trois onglets** : **Musique** (la soirée), **DJ** (jouer de la lumière au doigt), **Maison** (les lumières à la main, pièce par pièce)
+- **La scène** : un halo par lampe, aux couleurs que les lampes affichent vraiment. À l'arrêt, elle montre les couleurs choisies. Pendant le spectacle, **on tape dessus en rythme** pour caler le tempo (−1 / +1 / retour à l'auto)
+- **Ambiances** : une carte = un effet + des couleurs + une luminosité, en un geste (Fête, Club, Disco, Néon, Tropical, Dîner, Détente, Coin du feu, Noël). « Garder celle-ci » enregistre les réglages du moment comme une ambiance à soi (appui long pour la supprimer)
+- **Effet** et **Couleurs** en rangées à faire défiler ; « Enchaîner » fait tourner les effets tout seul
+- **Lancer / Arrêter** et **Crème** toujours sous le pouce
+- **Qui danse ?** : le bandeau sous le titre ouvre le choix des pièces et des lampes (pris en compte tout de suite), avec le mode fluide en bas
+- **Réglages** (roue) : luminosité, sensibilité, vitesse ½ / ×2, source du son, retard, pont, clé IA — tout ce qu'on règle une fois
+- **Accueil** pas à pas pour connecter le pont, avec compte à rebours
+- **✨ Décrire** (IA, discrète) : une phrase au clavier ou à la voix, avec des idées à toucher
+- Retirés : l'aperçu texte long de chaque effet, les cases à cocher éparpillées, les fenêtres de dialogue en cascade
+
+Technique : l'interface est écrite en **Jetpack Compose** (plus de fichiers XML de mise en page).
+
 ## Nouveautés v2.3.2
 - Préparation Google Play : fichier .aab, envoi automatique (secret PLAY_SERVICE_ACCOUNT_JSON), fiche et visuels dans `play-store/`
 
@@ -58,11 +73,11 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Le spectacle **continue en arrière-plan** (écran éteint, autre appli) : notification avec bouton « Arrêter »
 
 ## Utilisation
-1. **Connecter le pont** : l'appli le trouve toute seule, puis on appuie sur le bouton rond du pont.
-2. **Choisir les lampes** qui dansent.
-3. Choisir un **effet** et un **assortiment de couleurs**, puis **Lancer**.
-4. Si les flashs ne tombent pas pile : **taper 4 fois en rythme** sur le gros bouton Tempo. Ajuster avec −1 / +1 BPM, « Micro » pour revenir à la détection automatique.
-5. À l'arrêt, les lampes reprennent leur état d'avant (option).
+1. **Connecter le pont** : l'appli le cherche toute seule, puis on appuie sur le bouton rond du pont.
+2. **Qui danse ?** : cocher une pièce ou des lampes.
+3. Toucher une **ambiance** (ou choisir un effet et des couleurs), puis **Lancer**.
+4. Si les flashs ne tombent pas pile : **taper la scène en rythme**. −1 / +1 pour ajuster, « Retour à l'auto » pour revenir à la détection.
+5. **Crème** : arrête et passe en lumière chaude tamisée. « Arrêter » remet les lampes comme avant (réglable).
 
 ## Effets
 - **Pulsation** : changement de couleur + flash à chaque battement, la luminosité suit le volume.
@@ -79,18 +94,23 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 ## Fichiers
 | Fichier | Rôle |
 |---|---|
-| `MainActivity.kt` | l'écran et les réglages |
+| `MainActivity.kt` | l'ossature (onglets) et les autorisations Android |
+| `Model.kt` | l'état de l'appli : réglages, ambiances, pont, lampes — le lien entre les écrans et le moteur |
+| `Theme.kt` | la charte SV (couleurs, textes, formes) et les icônes |
+| `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
+| `ScreenDj.kt` | onglet DJ : pad de couleurs, touches à maintenir |
+| `ScreenHome.kt` | onglet Maison : les lumières à la main, par pièce |
+| `ScreenSettings.kt` | les réglages |
+| `Sheets.kt` | les feuilles « Qui danse ? » et « ✨ Décrire » |
+| `Onboarding.kt` | l'accueil : connexion du pont |
 | `ShowEngine.kt` | le moteur du spectacle, indépendant de l'écran |
 | `ShowService.kt` | service au premier plan (micro en arrière-plan, notification) |
 | `HueBridge.kt` | dialogue avec le pont Hue (découverte, association, lampes) |
 | `AudioAnalyzer.kt` | micro + FFT + détection des battements |
 | `TempoClock.kt` | tempo tapé à la main |
 | `LightShow.kt` | effets, palettes, envoi des couleurs au pont |
-| `VisuView.kt` | le visuel à l'écran (avec le BPM) |
 | `HueStream.kt` | mode fluide : flux DTLS vers le pont (API Entertainment) |
-| `DjActivity.kt`, `DjPadView.kt` | écran DJ |
-| `RoomsActivity.kt` | page Pièces (lumières à la main) |
-| `Ai.kt` | fonctions IA (API Claude) et suivi du morceau en cours |
+| `Ai.kt` | fonctions IA (API Claude) |
 
 ## Publication Google Play
 - Appli « Hue Musique » (com.svaug.huemusique) en test fermé (piste alpha), testeurs : liste « Nanon, Seb, juju, Cathy »
@@ -102,4 +122,5 @@ GitHub Actions compile l'APK à chaque push → onglet **Releases** du dépôt.
 ⚠️ Augmenter `versionCode` et `versionName` dans `app/build.gradle.kts` à chaque mise à jour.
 
 ## Idées pour la suite
-- Palettes personnalisées
+- Palettes personnalisées (choisir ses propres couleurs)
+- Minuterie d'arrêt (crème au bout de 30 min)

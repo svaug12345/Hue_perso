@@ -21,7 +21,8 @@ Hue Musique fait danser tes ampoules Philips Hue au rythme de la musique : soir�
 • Retard réglable pour les enceintes Bluetooth
 
 ▶ Des effets pour toutes les ambiances
-• Pulsation, Arc-en-ciel, Ambiance douce, Stroboscope, Explosion (tout part d'un coup au « drop »)
+• Des ambiances en un geste : Fête, Club, Disco, Dîner, Détente… et les vôtres
+• Pulsation, Arc-en-ciel, Douce, Strobo, Explosion (tout part d'un coup au « drop »)
 • Plus de 20 palettes : Fête, Noël, Néon, Océan, Coucher de soleil… et palettes d'une seule couleur
 • Enchaînement automatique des effets, comme un DJ
 • Luminosité minimale et maximale, sensibilité réglable
@@ -33,7 +34,7 @@ Hue Musique fait danser tes ampoules Philips Hue au rythme de la musique : soir�
 • Pad de couleurs au doigt, boutons Flash, Strobo, Noir et Vague, changement d'effet en un geste
 
 ▶ Et aussi
-• Lampes rangées par pièce, page Pièces pour régler chaque pièce à la main
+• Lampes rangées par pièce, onglet Maison pour régler chaque pièce à la main
 • Continue écran éteint (notification avec Effet suivant / Arrêter / Crème)
 • Bouton « Stop crème » : fin de soirée en lumière blanche chaude et douce
 • Les lampes reprennent leur état d'avant à l'arrêt

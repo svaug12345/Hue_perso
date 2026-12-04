@@ -175,6 +175,7 @@ private fun Aurora(modifier: Modifier) {
     val phase = clock.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "dérive")
     val colors = remember { listOf(SV.Teal, Color(0xFF7A5CFF), Color(0xFFFF5C8A)) }
     Canvas(modifier) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
         val two = 2f * PI.toFloat()
         val ph = phase.value
         for (i in colors.indices) {

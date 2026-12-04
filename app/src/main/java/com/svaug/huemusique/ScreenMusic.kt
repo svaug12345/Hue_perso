@@ -169,8 +169,10 @@ private fun Stage(model: Model, modifier: Modifier) {
                     style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f),
                 )
             } else {
+                // Le nom de l'ambiance si les réglages en cours en sont une, sinon celui des couleurs
+                val title = model.allAmbiances().firstOrNull { model.isActive(it) }?.name ?: model.palette().name.substringBefore(" (")
                 Text(
-                    model.palette().name, style = MaterialTheme.typography.headlineSmall, color = Color.White,
+                    title, style = MaterialTheme.typography.headlineSmall, color = Color.White,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -241,6 +243,8 @@ private fun StageGlow(model: Model, modifier: Modifier) {
         val two = 2f * PI.toFloat()
         val w = size.width
         val h = size.height
+        // Tant que la scène n'a pas de taille (tout premier instant), il n'y a rien à dessiner
+        if (w <= 0f || h <= 0f) return@Canvas
 
         val colors: List<Color> =
             if (playing && live.colors.isNotEmpty()) live.colors.map { Color(it) } else idleColors
@@ -413,7 +417,8 @@ private fun EffectRow(model: Model) {
     }
     // Une ligne d'explication, toujours à la même place (2 lignes réservées pour que rien ne saute)
     Text(
-        if (model.autoChain) "L'appli change d'effet toute seule, comme un DJ." else model.mode.short,
+        if (!model.autoChain) model.mode.short
+        else "L'appli change d'effet toute seule, comme un DJ." + if (model.playing) " En ce moment : ${model.mode.label}." else "",
         style = MaterialTheme.typography.labelSmall, color = SV.Muted, minLines = 2, maxLines = 2,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
     )

@@ -17,7 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -195,7 +195,8 @@ fun App(model: Model, act: MainActivity) {
 
         SnackbarHost(
             snack,
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
+            // En haut : un message ne doit jamais cacher le bouton Lancer / Arrêter
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp),
         ) { data ->
             Snackbar(data, containerColor = SV.Raised, contentColor = SV.Ink, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
         }
