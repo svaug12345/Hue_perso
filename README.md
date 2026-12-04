@@ -7,6 +7,13 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v1.3.0
+- **Son du téléphone** : l'appli peut écouter directement ce que joue le téléphone (Deezer, Spotify…), sans micro (Android 10+, autorisation « Commencer » à chaque lancement)
+- **Retard des lumières** réglable (utile quand le son sort sur une enceinte Bluetooth)
+- Luminosité **min et max sur une seule barre** à deux poignées
+- Choisir une palette l'applique **tout de suite** (pendant le spectacle) ou en **aperçu 3 s** sur les lampes (hors spectacle)
+- Arc-en-ciel : défile maintenant dans les couleurs de la palette choisie
+
 ## Nouveautés v1.2.0
 - Effet **Stroboscope** : flash plein pot sur chaque battement, noir entre deux
 - Effet **Explosion** : calme et tamisé, puis tout part d'un coup au « drop » de la musique

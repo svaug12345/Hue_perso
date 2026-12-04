@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -29,7 +30,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.slider.RangeSlider
 import com.svaug.huemusique.databinding.ActivityMainBinding
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
@@ -60,6 +63,21 @@ class MainActivity : AppCompatActivity() {
         // Même refusée, le spectacle marche : la notification est juste invisible
         startShow()
     }
+    /** Fenêtre Android « Commencer l'enregistrement / la diffusion ? » pour écouter le son du téléphone. */
+    private val askCapture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (r.resultCode == RESULT_OK && data != null) {
+            ShowEngine.captureCode = r.resultCode
+            ShowEngine.captureData = data
+            launchEngine(phoneSound = true)
+        } else {
+            toast("Sans cette autorisation, l'appli ne peut pas écouter le son du téléphone.")
+        }
+    }
+
+    // Aperçu d'une palette sur les lampes (hors spectacle) : état d'origine + heure de fin
+    @Volatile private var previewSaved: Map<String, JSONObject>? = null
+    @Volatile private var previewUntil = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,6 +98,7 @@ class MainActivity : AppCompatActivity() {
         setupModes()
         setupPalettes()
         setupSliders()
+        setupSource()
         setupTempo()
         b.chkRestore.isChecked = ShowEngine.restore
         b.chkRestore.setOnCheckedChangeListener { _, c ->
@@ -209,8 +228,45 @@ class MainActivity : AppCompatActivity() {
         b.rgPalette.setOnCheckedChangeListener { g, id ->
             val i = g.findViewById<View>(id).tag as Int
             prefs.edit().putInt("palette", i).apply()
-            ShowEngine.palette = Palettes.all[i]
+            ShowEngine.palette = Palettes.all[i]   // pendant le spectacle : appliqué tout de suite
+            previewPalette(Palettes.all[i])        // hors spectacle : aperçu sur les lampes
         }
+    }
+
+    /**
+     * Hors spectacle, choisir une palette allume les lampes choisies avec ses couleurs
+     * (une couleur par lampe) pendant 3 s, puis elles reviennent comme avant.
+     */
+    private fun previewPalette(p: Palette) {
+        if (ShowEngine.playing) return
+        val br = bridge ?: return
+        val ids = selectedIds().sortedBy { it.toIntOrNull() ?: 0 }
+        if (ids.isEmpty()) return
+        previewUntil = System.currentTimeMillis() + 3000
+        io.execute {
+            // On ne photographie l'état d'origine qu'au premier aperçu (pas l'aperçu précédent !)
+            if (previewSaved == null) previewSaved = try { br.snapshot(ids) } catch (e: Exception) { emptyMap() }
+            ids.forEachIndexed { i, id ->
+                val k = i % p.hues.size
+                val st = JSONObject()
+                    .put("on", true)
+                    .put("hue", p.hues[k] * 65535 / 360)
+                    .put("sat", p.sats[k])
+                    .put("bri", 200)
+                    .put("transitiontime", 2)
+                try { br.setState(id, st) } catch (e: Exception) { }
+            }
+            ui.postDelayed({ endPreview(false) }, 3100)
+        }
+    }
+
+    /** Fin de l'aperçu : on remet les lampes comme avant (sauf si un autre aperçu a prolongé). */
+    private fun endPreview(force: Boolean) {
+        if (!force && System.currentTimeMillis() < previewUntil) return
+        val saved = previewSaved ?: return
+        val br = bridge ?: return
+        previewSaved = null
+        io.execute { for ((id, st) in saved) try { br.restore(id, st) } catch (e: Exception) { } }
     }
 
     /** Dessine une rangée de pastilles rondes, une par couleur de la palette. */
@@ -230,39 +286,76 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSliders() {
         b.seekSens.progress = prefs.getInt("sens", 50)
-        b.seekMin.progress = prefs.getInt("min", 0)
-        b.seekBri.progress = prefs.getInt("bri", 100)
+        b.seekDelay.progress = prefs.getInt("delay", 0)
+        // Une seule barre, deux poignées : [min, max] en %
+        b.rangeBri.values = listOf(prefs.getInt("min", 0).toFloat(), prefs.getInt("bri", 100).toFloat())
+        b.rangeBri.addOnChangeListener { _, _, _ -> applySettings() }
+        b.rangeBri.addOnSliderTouchListener(object : RangeSlider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(slider: RangeSlider) {}
+            override fun onStopTrackingTouch(slider: RangeSlider) { saveSliders() }
+        })
         val listener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                // Le min ne peut pas dépasser le max (et inversement)
-                if (fromUser && seekBar == b.seekMin && progress > b.seekBri.progress) b.seekBri.progress = progress
-                if (fromUser && seekBar == b.seekBri && progress < b.seekMin.progress) b.seekMin.progress = progress
                 applySettings()
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                prefs.edit()
-                    .putInt("sens", b.seekSens.progress)
-                    .putInt("min", b.seekMin.progress)
-                    .putInt("bri", b.seekBri.progress)
-                    .apply()
-            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) { saveSliders() }
         }
         b.seekSens.setOnSeekBarChangeListener(listener)
-        b.seekMin.setOnSeekBarChangeListener(listener)
-        b.seekBri.setOnSeekBarChangeListener(listener)
+        b.seekDelay.setOnSeekBarChangeListener(listener)
+    }
+
+    private fun briRange(): Pair<Int, Int> {
+        val v = b.rangeBri.values
+        return v[0].toInt() to v[v.size - 1].toInt()
+    }
+
+    private fun saveSliders() {
+        val (lo, hi) = briRange()
+        prefs.edit()
+            .putInt("sens", b.seekSens.progress)
+            .putInt("min", lo)
+            .putInt("bri", hi)
+            .putInt("delay", b.seekDelay.progress)
+            .apply()
     }
 
     /** % de l'écran → échelle du pont (1 à 254). */
     private fun pctToBri(p: Int) = 1 + p * 253 / 100
 
     private fun applySettings() {
+        val (lo, hi) = briRange()
         ShowEngine.sensitivity = b.seekSens.progress / 100f
-        ShowEngine.minBri = pctToBri(b.seekMin.progress)
-        ShowEngine.maxBri = pctToBri(b.seekBri.progress)
+        ShowEngine.minBri = pctToBri(lo)
+        ShowEngine.maxBri = pctToBri(hi)
+        ShowEngine.delayMs = b.seekDelay.progress * 10
         b.txtSens.text = "Sensibilité aux battements : ${b.seekSens.progress} %"
-        b.txtMin.text = "Luminosité minimale : ${b.seekMin.progress} %"
-        b.txtBri.text = "Luminosité maximale : ${b.seekBri.progress} %"
+        b.txtBri.text = "Luminosité : de $lo % à $hi %"
+        b.txtDelay.text = "Retard des lumières : ${b.seekDelay.progress * 10} ms" +
+            (if (b.seekDelay.progress == 0) " (à monter si le son sort sur une enceinte Bluetooth)" else "")
+    }
+
+    /** Source du son : micro, ou son joué par le téléphone (Android 10 minimum). */
+    private fun setupSource() {
+        val phoneOk = Build.VERSION.SDK_INT >= 29
+        b.srcPhone.isEnabled = phoneOk
+        val phone = phoneOk && prefs.getBoolean("phoneSound", false)
+        b.rgSource.check(if (phone) b.srcPhone.id else b.srcMic.id)
+        refreshSource()
+        b.rgSource.setOnCheckedChangeListener { _, id ->
+            prefs.edit().putBoolean("phoneSound", id == b.srcPhone.id).apply()
+            refreshSource()
+            if (ShowEngine.playing) toast("Change pris en compte au prochain lancement.")
+        }
+    }
+
+    private fun refreshSource() {
+        b.txtSource.text = if (b.srcPhone.isChecked)
+            "L'appli écoute directement ce que joue le téléphone, même au casque ou sur une enceinte Bluetooth. " +
+            "Android demandera l'autorisation à chaque lancement (« Commencer »). " +
+            "Si les barres restent à zéro alors que la musique joue, c'est que l'appli de musique interdit l'écoute : repasse sur Micro."
+        else
+            "Pose le téléphone près de l'enceinte : il écoute avec son micro."
     }
 
     private fun setupTempo() {
@@ -502,10 +595,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Dernière étape avant le lancement : autorisation de capture si on écoute le son du téléphone. */
     private fun startShow() {
+        if (b.srcPhone.isChecked && Build.VERSION.SDK_INT >= 29) {
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            askCapture.launch(mpm.createScreenCaptureIntent())
+        } else {
+            launchEngine(phoneSound = false)
+        }
+    }
+
+    private fun launchEngine(phoneSound: Boolean) {
         val br = bridge ?: return
         val ids = selectedIds().sortedBy { it.toIntOrNull() ?: 0 }
         applySettings()
-        ShowEngine.start(this, br, ids)
+        // Un aperçu de palette est en cours : on donne au moteur l'état d'ORIGINE des lampes
+        val known = previewSaved
+        previewSaved = null
+        ShowEngine.start(this, br, ids, phoneSound, known)
     }
 }

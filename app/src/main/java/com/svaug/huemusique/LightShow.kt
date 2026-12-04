@@ -11,7 +11,7 @@ enum class Mode(val label: String, val info: String) {
     PULSE("Pulsation",
         "À chaque battement, les lampes changent de couleur et flashent. Entre deux, elles suivent le volume."),
     RAINBOW("Arc-en-ciel",
-        "Toutes les couleurs défilent, plus vite quand la musique est forte ; les battements font des sauts. (N'utilise pas la palette.)"),
+        "Les couleurs de la palette défilent en fondu, plus vite quand la musique est forte ; les battements font des sauts. (Avec la palette Fête = tout l'arc-en-ciel.)"),
     AMBIANCE("Ambiance douce",
         "Transitions lentes : les basses donnent les premières couleurs de la palette, les aigus les dernières. Idéal pour un dîner."),
     STROBE("Stroboscope",
@@ -80,7 +80,12 @@ object Palettes {
 class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
 
     @Volatile var mode = Mode.PULSE
+    /** Changer de palette = toutes les lampes passent en priorité pour un effet immédiat. */
     @Volatile var palette = Palettes.all[0]
+        set(v) {
+            field = v
+            synchronized(lock) { for (t in targets) t.urgent = true }
+        }
     /** Luminosités minimale et maximale (1 à 254, l'échelle du pont). */
     @Volatile var minBri = 1
     @Volatile var maxBri = 254
@@ -125,7 +130,7 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
     // État des effets
     private var colorIdx = 0
     private var beatCount = 0
-    private var rainbow = 0f        // position dans l'arc-en-ciel, en degrés
+    private var rainbow = 0f        // position dans la palette (Arc-en-ciel)
     private var level = 0f          // volume lissé (rapide, ~0,1 s)
     private var slowLevel = 0f      // volume lissé (lent, ~0,5 s)
     private var calmLevel = 0f      // volume "de fond" (très lent, ~3 s) pour repérer le drop
@@ -175,12 +180,17 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
                     }
                 }
                 Mode.RAINBOW -> {
-                    rainbow = (rainbow + 0.4f + level * 3f + (if (f.beat) 30f else 0f)) % 360f
+                    // "rainbow" = position dans la palette (2,5 = à mi-chemin entre la 3e et la 4e couleur)
+                    rainbow = (rainbow + 0.01f + level * 0.07f + (if (f.beat) 0.7f else 0f)) % size
                     for (i in 0 until n) {
                         val t = targets[i]
-                        // Les lampes sont réparties sur le cercle des couleurs
-                        t.hue = degToHue(rainbow + i * 360f / n)
-                        t.sat = 254
+                        // Les lampes sont réparties tout le long de la palette
+                        val pos = (rainbow + i.toFloat() * size / n) % size
+                        val a = pos.toInt() % size
+                        val b2 = (a + 1) % size
+                        val k = pos - pos.toInt()      // 0..1 entre les deux couleurs
+                        t.hue = degToHue(lerpHue(p.hues[a].toFloat(), p.hues[b2].toFloat(), k))
+                        t.sat = (p.sats[a] + (p.sats[b2] - p.sats[a]) * k).roundToInt()
                         t.bri = briFrom(max(level, flash * 0.8f))
                         t.tt = 1
                         if (f.beat) t.urgent = true
@@ -301,6 +311,12 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
         } catch (e: InterruptedException) {
             // arrêt demandé
         }
+    }
+
+    /** Mélange de deux teintes par le chemin le plus court (de 350° à 10°, on passe par 0°, pas par 180°). */
+    private fun lerpHue(a: Float, b: Float, k: Float): Float {
+        val d = ((b - a + 540f) % 360f) - 180f
+        return a + d * k
     }
 
     private fun degToHue(d: Float): Int {

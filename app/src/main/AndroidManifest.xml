@@ -8,6 +8,8 @@
     <!-- Continuer en arrière-plan : service au premier plan de type "micro" + sa notification -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Écouter le son du téléphone (Deezer…) en arrière-plan -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Garder le processeur et le Wi-Fi éveillés écran éteint -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -36,6 +38,6 @@
         <service
             android:name=".ShowService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="microphone|mediaProjection" />
     </application>
 </manifest>

@@ -1,9 +1,14 @@
 package com.svaug.huemusique
 
 import android.annotation.SuppressLint
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.os.Build
+import androidx.annotation.RequiresApi
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -26,6 +31,8 @@ data class AudioFrame(val bass: Float, val mid: Float, val treble: Float, val le
 class AudioAnalyzer(
     private val onFrame: (AudioFrame) -> Unit,
     private val onError: (String) -> Unit,
+    /** null = on écoute le micro ; sinon on "copie" le son joué par les autres applis (Deezer…). */
+    private val projection: MediaProjection? = null,
 ) {
     /** 0 = ne réagit qu'aux gros coups de basse, 1 = réagit à presque tout. */
     @Volatile var sensitivity = 0.5f
@@ -57,7 +64,8 @@ class AudioAnalyzer(
     private fun loop() {
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
-            AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
+            if (projection != null && Build.VERSION.SDK_INT >= 29) phoneRecorder(projection, max(minBuf, N * 4))
+            else AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, max(minBuf, N * 4))
         } catch (e: Exception) {
             running = false; onError("Micro indisponible : ${e.message}"); return
@@ -153,6 +161,31 @@ class AudioAnalyzer(
             rec.release()
             running = false
         }
+    }
+
+    /**
+     * Enregistreur branché sur le son du téléphone (Android 10+, "AudioPlaybackCapture") :
+     * on reçoit une copie du son des applis de musique, de jeux… Sauf celles qui l'interdisent.
+     * Le son continue de sortir normalement (haut-parleur, casque, enceinte Bluetooth).
+     */
+    @RequiresApi(29)
+    @SuppressLint("MissingPermission")
+    private fun phoneRecorder(mp: MediaProjection, bufBytes: Int): AudioRecord {
+        val cfg = AudioPlaybackCaptureConfiguration.Builder(mp)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)     // musique, vidéos
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .build()
+        val fmt = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(RATE)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .build()
+        return AudioRecord.Builder()
+            .setAudioPlaybackCaptureConfig(cfg)
+            .setAudioFormat(fmt)
+            .setBufferSizeInBytes(bufBytes)
+            .build()
     }
 
     /** FFT classique (Cooley-Tukey, en place). re = partie réelle, im = partie imaginaire. */

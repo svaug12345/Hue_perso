@@ -92,6 +92,30 @@
                 android:text="Choisir les pièces et les lampes" />
         </LinearLayout>
 
+        <!-- Source du son -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Musique écoutée" />
+            <RadioGroup
+                android:id="@+id/rgSource"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp">
+                <RadioButton
+                    android:id="@+id/srcMic"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Micro (enceinte, télé, radio…)" />
+                <RadioButton
+                    android:id="@+id/srcPhone"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Son du téléphone (Deezer, Spotify…)" />
+            </RadioGroup>
+            <TextView
+                android:id="@+id/txtSource"
+                style="@style/Muted" />
+        </LinearLayout>
+
         <!-- Tempo tapé -->
         <LinearLayout style="@style/Card">
             <TextView style="@style/CardTitle" android:text="Tempo" />
@@ -178,24 +202,27 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:max="100" />
-            <TextView
-                android:id="@+id/txtMin"
-                style="@style/Muted"
-                android:layout_marginTop="8dp" />
-            <SeekBar
-                android:id="@+id/seekMin"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="100" />
+            <!-- Luminosité : une seule barre avec deux poignées (min et max) -->
             <TextView
                 android:id="@+id/txtBri"
                 style="@style/Muted"
                 android:layout_marginTop="8dp" />
-            <SeekBar
-                android:id="@+id/seekBri"
+            <com.google.android.material.slider.RangeSlider
+                android:id="@+id/rangeBri"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="100" />
+                android:stepSize="1"
+                android:valueFrom="0"
+                android:valueTo="100" />
+            <TextView
+                android:id="@+id/txtDelay"
+                style="@style/Muted"
+                android:layout_marginTop="8dp" />
+            <SeekBar
+                android:id="@+id/seekDelay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="50" />
             <CheckBox
                 android:id="@+id/chkRestore"
                 android:layout_width="match_parent"
