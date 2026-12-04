@@ -112,6 +112,13 @@ class MainActivity : AppCompatActivity() {
         b.btnBridge.setOnLongClickListener { askIp(); true }
         b.btnLamps.setOnClickListener { chooseLamps() }
         b.btnDj.setOnClickListener { openDj() }
+        b.btnRooms.setOnClickListener {
+            if (bridge == null) toast("Connecte d'abord le pont.")
+            else startActivity(Intent(this, RoomsActivity::class.java))
+        }
+        b.btnAi.setOnClickListener { aiDialog() }
+        b.btnAi.setOnLongClickListener { askKey(); true }
+        ShowEngine.aiSongs = prefs.getBoolean("aiSongs", false)
         setupStream()
         b.chkAuto.isChecked = prefs.getBoolean("auto", false)
         ShowEngine.autoChain = b.chkAuto.isChecked
@@ -132,6 +139,10 @@ class MainActivity : AppCompatActivity() {
         ShowEngine.onFrame = { f, c, bpm -> ui.post { b.visu.update(f, c, bpm) } }
         ShowEngine.onState = { ui.post { refresh(); if (!ShowEngine.playing) b.visu.reset() } }
         ShowEngine.onError = { msg -> ui.post { toast(msg) } }
+        ShowEngine.onAi = { msg -> ui.post { showAi(msg); rebuildPalettes(); syncControls(); refresh() } }
+        // L'IA a pu changer la palette pendant qu'on était sur une autre page
+        rebuildPalettes()
+        syncControls()
         refresh()
         refreshTempo()
     }
@@ -140,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         ShowEngine.onFrame = null
         ShowEngine.onState = null
         ShowEngine.onError = null
+        ShowEngine.onAi = null
         super.onPause()
     }
 
@@ -197,8 +209,12 @@ class MainActivity : AppCompatActivity() {
     private fun currentMode(): Mode =
         Mode.values().firstOrNull { it.name == prefs.getString("mode", null) } ?: Mode.PULSE
 
-    private fun currentPalette(): Palette =
-        Palettes.all.getOrElse(prefs.getInt("palette", 0)) { Palettes.all[0] }
+    /** Palette choisie : son numéro dans la liste, ou -1 = la dernière palette inventée par l'IA. */
+    private fun currentPalette(): Palette {
+        val i = prefs.getInt("palette", 0)
+        if (i == -1) Ai.loadPalette(this)?.let { return it }
+        return Palettes.all.getOrElse(i) { Palettes.all[0] }
+    }
 
     // ---------------------------------------------------------------- réglages
 
@@ -224,34 +240,54 @@ class MainActivity : AppCompatActivity() {
 
     /** Chaque assortiment de couleurs est présenté avec ses pastilles de couleur. */
     private fun setupPalettes() {
+        rebuildPalettes()
+        b.rgPalette.setOnCheckedChangeListener { g, id ->
+            val i = g.findViewById<View>(id)?.tag as? Int ?: return@setOnCheckedChangeListener
+            if (rebuilding) return@setOnCheckedChangeListener
+            prefs.edit().putInt("palette", i).apply()
+            val p = if (i == -1) Ai.loadPalette(this) ?: Palettes.all[0] else Palettes.all[i]
+            ShowEngine.palette = p    // pendant le spectacle : appliqué tout de suite
+            previewPalette(p)         // hors spectacle : aperçu sur les lampes
+        }
+    }
+
+    /** true pendant la reconstruction de la liste (pour ne pas déclencher d'aperçu) */
+    private var rebuilding = false
+
+    /** (Re)construit la liste des palettes, avec en tête celle inventée par l'IA s'il y en a une. */
+    private fun rebuildPalettes() {
+        rebuilding = true
+        b.rgPalette.removeAllViews()
+        b.rgPalette.clearCheck()
         val current = prefs.getInt("palette", 0)
+        fun title(t: String, first: Boolean) {
+            b.rgPalette.addView(TextView(this).apply {
+                text = t
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                textSize = 13f
+                setPadding(0, dp(if (first) 4f else 14f), 0, dp(2f))
+            })
+        }
+        fun add(p: Palette, tag: Int) {
+            val rb = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = p.name
+                this.tag = tag
+                setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, swatch(p), null)
+            }
+            b.rgPalette.addView(rb, RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (tag == current) b.rgPalette.check(rb.id)
+        }
+        Ai.loadPalette(this)?.let { title("Inventée par l'IA", true); add(it, -1) }
         Palettes.all.forEachIndexed { i, p ->
             // Petits intertitres : "Multicolores" puis "Une seule couleur"
             // (un RadioGroup accepte d'autres vues : seuls les RadioButton comptent)
             if (i == 0 || p.mono != Palettes.all[i - 1].mono) {
-                val title = TextView(this).apply {
-                    text = if (p.mono) "Une seule couleur" else "Multicolores"
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
-                    textSize = 13f
-                    setPadding(0, dp(if (i == 0) 4f else 14f), 0, dp(2f))
-                }
-                b.rgPalette.addView(title)
+                title(if (p.mono) "Une seule couleur" else "Multicolores", i == 0 && b.rgPalette.childCount == 0)
             }
-            val rb = RadioButton(this).apply {
-                id = View.generateViewId()
-                text = p.name
-                tag = i
-                isChecked = i == current
-                setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, swatch(p), null)
-            }
-            b.rgPalette.addView(rb, RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            add(p, i)
         }
-        b.rgPalette.setOnCheckedChangeListener { g, id ->
-            val i = g.findViewById<View>(id).tag as Int
-            prefs.edit().putInt("palette", i).apply()
-            ShowEngine.palette = Palettes.all[i]   // pendant le spectacle : appliqué tout de suite
-            previewPalette(Palettes.all[i])        // hors spectacle : aperçu sur les lampes
-        }
+        rebuilding = false
     }
 
     /**
@@ -604,6 +640,130 @@ class MainActivity : AppCompatActivity() {
         if (ids.isEmpty()) return toast("Choisis d'abord des lampes.")
         previewSaved = null   // pas de retour en arrière d'un aperçu de palette
         io.execute { for (id in ids) try { br.cream(id) } catch (e: Exception) { } }
+    }
+
+    // ---------------------------------------------------------------- IA (discrète)
+
+    /** Dictée vocale Android (aucune permission : c'est Google qui écoute, puis renvoie le texte). */
+    private val askVoice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (r.resultCode == RESULT_OK && !text.isNullOrBlank()) runAi(text)
+    }
+
+    private fun showAi(msg: String) {
+        b.txtAi.text = msg
+        b.txtAi.visibility = View.VISIBLE
+    }
+
+    /** Clé API Claude (console.anthropic.com), gardée uniquement sur le téléphone. */
+    private fun askKey(then: (() -> Unit)? = null) {
+        val input = EditText(this).apply {
+            hint = "sk-ant-…"
+            setText(Ai.key(this@MainActivity))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val box = FrameLayout(this).apply { setPadding(dp(20f), 0, dp(20f), 0); addView(input) }
+        MaterialAlertDialogBuilder(this).setTitle("✨ Clé API Claude")
+            .setMessage("Les fonctions IA utilisent ta clé API Claude (console.anthropic.com → API keys). " +
+                "Elle reste sur ce téléphone. Chaque demande coûte une fraction de centime.")
+            .setView(box)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                prefs.edit().putString("claudeKey", input.text.toString().trim()).apply()
+                if (Ai.key(this).isNotBlank()) then?.invoke()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    /** Fenêtre ✨ : décrire une ambiance (texte ou voix) + option « suivre les morceaux ». */
+    private fun aiDialog() {
+        if (Ai.key(this).isBlank()) return askKey { aiDialog() }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(4f), dp(20f), 0)
+        }
+        val input = EditText(this).apply {
+            hint = "Ex. : soirée tropicale, plus calme, ambiance Halloween…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(input)
+        val songs = CheckBox(this).apply {
+            text = "Adapter les couleurs à chaque morceau (Deezer, Spotify…)"
+            isChecked = prefs.getBoolean("aiSongs", false)
+        }
+        box.addView(songs)
+        MaterialAlertDialogBuilder(this).setTitle("✨ Ambiance")
+            .setView(box)
+            .setPositiveButton("Appliquer") { _, _ ->
+                saveSongs(songs.isChecked)
+                val t = input.text.toString().trim()
+                if (t.isNotEmpty()) runAi(t)
+            }
+            .setNeutralButton("🎤 Dire") { _, _ ->
+                saveSongs(songs.isChecked)
+                val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Quelle ambiance ?")
+                try { askVoice.launch(i) } catch (e: Exception) { toast("Dictée vocale indisponible sur ce téléphone.") }
+            }
+            .setNegativeButton("Fermer") { _, _ -> saveSongs(songs.isChecked) }
+            .show()
+    }
+
+    /** Option « suivre les morceaux » : il faut l'accès aux notifications pour voir ce que joue Deezer. */
+    private fun saveSongs(on: Boolean) {
+        if (on == prefs.getBoolean("aiSongs", false)) return
+        prefs.edit().putBoolean("aiSongs", on).apply()
+        ShowEngine.aiSongs = on
+        if (on && !Ai.canReadSongs(this)) {
+            MaterialAlertDialogBuilder(this).setTitle("Une autorisation")
+                .setMessage("Pour savoir quel morceau joue, Android demande d'autoriser « Hue Musique » dans " +
+                    "« Accès aux notifications ». L'appli ne lit que le titre et l'artiste.")
+                .setPositiveButton("Ouvrir les réglages") { _, _ ->
+                    try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                    catch (e: Exception) { toast("Ouvre Réglages → Notifications → Accès aux notifications.") }
+                }
+                .setNegativeButton("Plus tard", null).show()
+        } else if (on) {
+            toast("Pris en compte au prochain lancement de la musique-lumière.")
+        }
+    }
+
+    /** Envoie la demande à Claude, applique la réponse et met l'écran à jour. */
+    private fun runAi(text: String) {
+        val key = Ai.key(this)
+        showAi("✨ …")
+        val (lo, hi) = briRange()
+        val state = "effet ${ShowEngine.mode.name}, palette « ${currentPalette().name} », " +
+            "luminosité $lo-$hi %, sensibilité ${b.seekSens.progress} %, tempo " +
+            when (ShowEngine.tempoMul) { -1 -> "half"; 1 -> "double"; else -> "normal" }
+        Thread {
+            try {
+                val r = Ai.request(key, text, state)
+                ui.post {
+                    Ai.apply(this, r)
+                    showAi("✨ " + r.message)
+                    rebuildPalettes()
+                    syncControls()
+                    refresh()
+                    // Hors spectacle : aperçu de la nouvelle palette sur les lampes
+                    r.palette?.let { previewPalette(it) }
+                }
+            } catch (e: Exception) {
+                ui.post { showAi("✨ ${e.message}") }
+            }
+        }.start()
+    }
+
+    /** Remet les réglages affichés en phase avec les préférences (après un changement par l'IA). */
+    private fun syncControls() {
+        b.seekSens.progress = prefs.getInt("sens", 50)
+        b.rangeBri.setValues(prefs.getInt("min", 0), prefs.getInt("bri", 100))
+        b.rgTempoMul.check(when (prefs.getInt("tempoMul", 0)) {
+            -1 -> b.tempoHalf.id; 1 -> b.tempoDouble.id; else -> b.tempoNormal.id
+        })
+        applySettings()
     }
 
     // ---------------------------------------------------------------- mode DJ

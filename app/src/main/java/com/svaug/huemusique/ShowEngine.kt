@@ -72,6 +72,12 @@ object ShowEngine {
     /** File d'attente des paquets de son retardés (utilisée uniquement par le fil audio). */
     private val delayed = ArrayDeque<Pair<Long, AudioFrame>>()
 
+    // ---- IA : couleurs adaptées au morceau en cours
+    @Volatile var aiSongs = false
+    private var watcher: SongWatcher? = null
+    /** Message de l'IA à afficher discrètement (« ✨ … »). */
+    @Volatile var onAi: ((String) -> Unit)? = null
+
     // ---- Abonnements de l'écran (null quand l'appli est en arrière-plan)
     /** (paquet de son, couleur affichée, BPM) */
     @Volatile var onFrame: ((AudioFrame, Int, Int) -> Unit)? = null
@@ -98,6 +104,7 @@ object ShowEngine {
         // Le service "au premier plan" (avec sa notification) garde le micro et le Wi-Fi actifs
         ContextCompat.startForegroundService(app, Intent(app, ShowService::class.java))
         onState?.invoke()
+        startSongWatcher(app)
         io.execute {
             // Mode fluide : on récupère la zone (canaux + lampes) avant tout
             var area: EntArea? = null
@@ -166,6 +173,32 @@ object ShowEngine {
             s.start()
             a.start()
         }
+    }
+
+    /**
+     * IA « morceau » : à chaque nouveau titre sur Deezer/Spotify, Claude choisit une palette
+     * (et un effet) qui collent à l'ambiance. L'appel réseau se fait dans un fil à part.
+     */
+    private fun startSongWatcher(app: Context) {
+        watcher?.stop()
+        watcher = null
+        val key = Ai.key(app)
+        if (!aiSongs || key.isBlank()) return
+        val w = SongWatcher(app) { title, artist ->
+            Thread {
+                try {
+                    val r = Ai.song(key, title, artist)
+                    if (!playing) return@Thread
+                    Ai.apply(app, r)
+                    onAi?.invoke("✨ " + r.message)
+                    onState?.invoke()
+                } catch (e: Exception) {
+                    onAi?.invoke("✨ ${e.message}")
+                }
+            }.start()
+        }
+        if (w.start()) watcher = w
+        else onError?.invoke("Pour suivre les morceaux, autorise Hue Musique dans « Accès aux notifications ».")
     }
 
     /** Appelé par le fil audio pour chaque paquet de son (~43 fois par seconde). */
@@ -267,6 +300,8 @@ object ShowEngine {
         playing = false
         val app = ctx.applicationContext
         app.stopService(Intent(app, ShowService::class.java))
+        watcher?.stop()
+        watcher = null
         onState?.invoke()
         val restoreNow = restore
         io.execute {

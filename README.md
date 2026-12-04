@@ -7,6 +7,12 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v2.3.0
+- **✨ IA (discrète)**, avec ta clé API Claude (appui long sur ✨ pour la changer) :
+  - ambiance à la demande, au clavier ou **à la voix** (« soirée tropicale », « plus calme », « strobo ! ») → palette inventée, effet, luminosité, sensibilité, tempo
+  - option **couleurs adaptées à chaque morceau** (Deezer, Spotify…) : nécessite « Accès aux notifications »
+- Page **💡 Pièces** : chaque pièce avec interrupteur, luminosité, pastilles crème / blanc / froid / couleurs, et le détail lampe par lampe ; « Tout éteindre » et « Tout en crème »
+
 ## Nouveautés v2.2.0
 - Bouton **Stop · lumière crème tamisée** (aussi dans la notification) : arrête et passe en blanc chaud doux
 - Tempo tapé : bouton **✕ Annuler** plus clair, ou appui long sur le gros bouton
@@ -76,6 +82,8 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `VisuView.kt` | le visuel à l'écran (avec le BPM) |
 | `HueStream.kt` | mode fluide : flux DTLS vers le pont (API Entertainment) |
 | `DjActivity.kt`, `DjPadView.kt` | écran DJ |
+| `RoomsActivity.kt` | page Pièces (lumières à la main) |
+| `Ai.kt` | fonctions IA (API Claude) et suivi du morceau en cours |
 
 ## Compilation
 GitHub Actions compile l'APK à chaque push → onglet **Releases** du dépôt.

@@ -30,14 +30,16 @@
                 android:layout_height="wrap_content"
                 android:textColor="@color/muted"
                 android:textSize="13sp" />
-            <!-- Mode DJ -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDj"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="🎛 DJ" />
+            <!-- ✨ IA : ambiance à la demande (discret) -->
+            <TextView
+                android:id="@+id/btnAi"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="✨"
+                android:textSize="20sp" />
             <!-- ⚙ : affiche / masque le réglage du pont (caché une fois connecté) -->
             <TextView
                 android:id="@+id/btnSettings"
@@ -78,6 +80,14 @@
             android:layout_height="260dp"
             android:layout_marginTop="12dp" />
 
+        <!-- Petit message de l'IA (caché tant qu'il n'y en a pas) -->
+        <TextView
+            android:id="@+id/txtAi"
+            style="@style/Muted"
+            android:gravity="center"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStart"
             android:layout_width="match_parent"
@@ -93,6 +103,31 @@
             android:layout_height="52dp"
             android:layout_marginTop="6dp"
             android:text="☾  Stop · lumière crème tamisée" />
+
+        <!-- Pièces (lumières à la main) et Mode DJ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRooms"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_weight="1"
+                android:text="💡 Pièces"
+                android:textColor="@color/text" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDj"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="🎛 Mode DJ"
+                android:textColor="@color/text" />
+        </LinearLayout>
 
         <!-- Lampes -->
         <LinearLayout style="@style/Card">

@@ -15,7 +15,7 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /** Une lampe du pont : son numéro, son nom, si elle fait de la couleur, si elle répond, si elle est allumée. */
-data class Lamp(val id: String, val name: String, val color: Boolean, val reachable: Boolean, val on: Boolean)
+data class Lamp(val id: String, val name: String, val color: Boolean, val reachable: Boolean, val on: Boolean, val bri: Int = 254)
 
 /**
  * Une "zone de divertissement" créée dans l'appli Philips Hue (Paramètres → Zones de divertissement).
@@ -23,8 +23,11 @@ data class Lamp(val id: String, val name: String, val color: Boolean, val reacha
  */
 data class EntArea(val id: String, val name: String, val channels: List<Int>, val lightIds: List<String>)
 
-/** Une pièce telle que réglée dans l'appli Philips Hue (Salon, Cuisine…) et ses lampes. */
-data class Room(val id: String, val name: String, val lights: List<String>)
+/**
+ * Une pièce telle que réglée dans l'appli Philips Hue (Salon, Cuisine…) et ses lampes.
+ * anyOn = au moins une lampe allumée ; bri = luminosité de la pièce (1..254).
+ */
+data class Room(val id: String, val name: String, val lights: List<String>, val anyOn: Boolean = false, val bri: Int = 254)
 
 /**
  * Discussion avec le pont Philips Hue, via son API "v1" :
@@ -175,7 +178,7 @@ class HueBridge(val ip: String, var user: String?) {
             val st = l.optJSONObject("state") ?: JSONObject()
             // Une lampe couleur a un "hue" (teinte) ou un "xy" dans son état
             Lamp(id, l.optString("name", "Lampe $id"), st.has("hue") || st.has("xy"),
-                st.optBoolean("reachable", true), st.optBoolean("on"))
+                st.optBoolean("reachable", true), st.optBoolean("on"), st.optInt("bri", 254))
         }.sortedBy { it.name.lowercase() }.toList()
     }
 
@@ -186,7 +189,9 @@ class HueBridge(val ip: String, var user: String?) {
             val g = all.getJSONObject(id)
             if (g.optString("type") != "Room") return@mapNotNull null
             val arr = g.optJSONArray("lights") ?: JSONArray()
-            Room(id, g.optString("name", "Pièce $id"), (0 until arr.length()).map { arr.getString(it) })
+            Room(id, g.optString("name", "Pièce $id"), (0 until arr.length()).map { arr.getString(it) },
+                g.optJSONObject("state")?.optBoolean("any_on") ?: false,
+                g.optJSONObject("action")?.optInt("bri", 254) ?: 254)
         }.sortedBy { it.name.lowercase() }.toList()
     }
 
@@ -227,6 +232,11 @@ class HueBridge(val ip: String, var user: String?) {
             out[id] = s
         }
         return out
+    }
+
+    /** Commande pour toute une pièce d'un coup ("0" = toutes les lampes de la maison). */
+    fun setGroup(id: String, action: JSONObject) {
+        call("PUT", "/api/$user/groups/$id/action", action)
     }
 
     fun setState(id: String, state: JSONObject) {
