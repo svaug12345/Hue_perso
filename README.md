@@ -92,6 +92,11 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `RoomsActivity.kt` | page Pièces (lumières à la main) |
 | `Ai.kt` | fonctions IA (API Claude) et suivi du morceau en cours |
 
+## Publication Google Play
+- Appli « Hue Musique » (com.svaug.huemusique) en test fermé (piste alpha), testeurs : liste « Nanon, Seb, juju, Cathy »
+- Secret GitHub `PLAY_SERVICE_ACCOUNT_JSON` en place : chaque push (avec versionCode augmenté) envoie l'AAB sur Google Play
+- Fiche, visuels et règles de confidentialité dans `play-store/`
+
 ## Compilation
 GitHub Actions compile l'APK à chaque push → onglet **Releases** du dépôt.
 ⚠️ Augmenter `versionCode` et `versionName` dans `app/build.gradle.kts` à chaque mise à jour.
