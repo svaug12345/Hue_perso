@@ -7,6 +7,11 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v2.1.0
+- Plus rien de caché sous la barre d'état ni sous les boutons de navigation (Android 15/16)
+- Tempo : **½ / Normal / ×2** (double tempo = un battement de plus au milieu de chaque temps)
+- Barre de luminosité min/max dessinée comme les autres barres
+
 ## Nouveautés v2.0.0
 - **Tempo affiché** (BPM détecté automatiquement, ou tapé) sur le visuel
 - **Mode fluide** : API Entertainment de Hue (DTLS, 50 images/s) via une zone de divertissement — vrai stroboscope, fondus parfaits ; retour automatique au mode classique en cas de souci

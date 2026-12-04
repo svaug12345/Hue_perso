@@ -31,7 +31,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.slider.RangeSlider
 import com.svaug.huemusique.databinding.ActivityMainBinding
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -84,6 +83,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.root.padForSystemBars()   // ne pas passer sous l'heure ni sous les boutons ◀ ● ■
         b.txtVersion.text = "v${BuildConfig.VERSION_NAME}"
 
         // Pont déjà associé lors d'une utilisation précédente ?
@@ -308,12 +308,9 @@ class MainActivity : AppCompatActivity() {
         b.seekSens.progress = prefs.getInt("sens", 50)
         b.seekDelay.progress = prefs.getInt("delay", 0)
         // Une seule barre, deux poignées : [min, max] en %
-        b.rangeBri.values = listOf(prefs.getInt("min", 0).toFloat(), prefs.getInt("bri", 100).toFloat())
-        b.rangeBri.addOnChangeListener { _, _, _ -> applySettings() }
-        b.rangeBri.addOnSliderTouchListener(object : RangeSlider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: RangeSlider) {}
-            override fun onStopTrackingTouch(slider: RangeSlider) { saveSliders() }
-        })
+        b.rangeBri.setValues(prefs.getInt("min", 0), prefs.getInt("bri", 100))
+        b.rangeBri.onChange = { _, _, _ -> applySettings() }
+        b.rangeBri.onRelease = { saveSliders() }
         val listener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 applySettings()
@@ -325,10 +322,7 @@ class MainActivity : AppCompatActivity() {
         b.seekDelay.setOnSeekBarChangeListener(listener)
     }
 
-    private fun briRange(): Pair<Int, Int> {
-        val v = b.rangeBri.values
-        return v[0].toInt() to v[v.size - 1].toInt()
-    }
+    private fun briRange(): Pair<Int, Int> = b.rangeBri.lo to b.rangeBri.hi
 
     private fun saveSliders() {
         val (lo, hi) = briRange()
@@ -387,11 +381,14 @@ class MainActivity : AppCompatActivity() {
         b.btnSlower.setOnClickListener { tempo.nudge(-1); refreshTempo() }
         b.btnFaster.setOnClickListener { tempo.nudge(+1); refreshTempo() }
         b.btnAuto.setOnClickListener { tempo.clear(); refreshTempo() }
-        b.chkHalf.isChecked = prefs.getBoolean("half", false)
-        ShowEngine.halfTempo = b.chkHalf.isChecked
-        b.chkHalf.setOnCheckedChangeListener { _, c ->
-            prefs.edit().putBoolean("half", c).apply()
-            ShowEngine.halfTempo = c
+        // ½ / normal / ×2 (ancienne case "demi-tempo" reprise si elle était cochée)
+        val mul = prefs.getInt("tempoMul", if (prefs.getBoolean("half", false)) -1 else 0)
+        ShowEngine.tempoMul = mul
+        b.rgTempoMul.check(when (mul) { -1 -> b.tempoHalf.id; 1 -> b.tempoDouble.id; else -> b.tempoNormal.id })
+        b.rgTempoMul.setOnCheckedChangeListener { _, id ->
+            val m = when (id) { b.tempoHalf.id -> -1; b.tempoDouble.id -> 1; else -> 0 }
+            prefs.edit().putInt("tempoMul", m).apply()
+            ShowEngine.tempoMul = m
         }
         refreshTempo()
     }

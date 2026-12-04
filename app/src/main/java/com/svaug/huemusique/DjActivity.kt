@@ -31,6 +31,7 @@ class DjActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityDjBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.root.padForSystemBars()   // ne pas passer sous l'heure ni sous les boutons ◀ ● ■
         // L'écran reste allumé pendant qu'on mixe
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 

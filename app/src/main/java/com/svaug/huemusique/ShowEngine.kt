@@ -57,8 +57,12 @@ object ShowEngine {
     @Volatile var maxBri = 254
         set(v) { field = v; show?.maxBri = v }
     @Volatile var restore = true
-    /** Demi-tempo : on ne garde qu'un battement sur deux (ambiance plus posée). */
-    @Volatile var halfTempo = false
+    /**
+     * Vitesse de réaction : -1 = demi-tempo (un battement sur deux),
+     * 0 = normal, +1 = double tempo (un battement en plus au milieu de chaque temps).
+     */
+    @Volatile var tempoMul = 0
+    private var extraBeatAt = 0L
     /** Retard des lumières en ms (une enceinte Bluetooth joue le son ~0,2 s en retard). */
     @Volatile var delayMs = 0
     /** Enchaînement auto : l'appli change d'effet toute seule, comme un DJ. */
@@ -222,10 +226,20 @@ object ShowEngine {
 
         // Tempo tapé : c'est l'horloge qui décide des battements, pas l'analyse du son
         var beat = if (tempo.periodMs > 0) tempo.beatNow() else f.beat
+        val rawBeat = beat
         // Demi-tempo : 1 battement sur 2 (on garde le 1er, le 3e, le 5e…)
-        if (beat) {
+        if (rawBeat) {
             beatNo++
-            if (halfTempo && beatNo % 2 == 0) beat = false
+            if (tempoMul < 0 && beatNo % 2 == 0) beat = false
+        }
+        // Double tempo : on programme un battement supplémentaire au milieu du temps
+        if (tempoMul > 0) {
+            if (rawBeat) {
+                extraBeatAt = if (shownBpm > 0) now + 30000L / shownBpm else 0L
+            } else if (extraBeatAt in 1L..now) {
+                beat = true
+                extraBeatAt = 0L
+            }
         }
         // Enchaînement auto des effets
         if (beat && autoChain) {

@@ -177,12 +177,32 @@
                     android:layout_weight="1"
                     android:text="Micro" />
             </LinearLayout>
-            <CheckBox
-                android:id="@+id/chkHalf"
+            <!-- Vitesse de réaction : un battement sur deux, normal, ou deux fois plus -->
+            <RadioGroup
+                android:id="@+id/rgTempoMul"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Demi-tempo : réagir un battement sur deux" />
+                android:orientation="horizontal">
+                <RadioButton
+                    android:id="@+id/tempoHalf"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="½ tempo" />
+                <RadioButton
+                    android:id="@+id/tempoNormal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Normal" />
+                <RadioButton
+                    android:id="@+id/tempoDouble"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="×2 tempo" />
+            </RadioGroup>
         </LinearLayout>
 
         <!-- Effet -->
@@ -225,19 +245,19 @@
                 android:id="@+id/seekSens"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="100" />
+                android:max="100"
+                android:progressBackgroundTint="@color/track"
+                android:progressTint="@color/accent"
+                android:thumbTint="@color/accent" />
             <!-- Luminosité : une seule barre avec deux poignées (min et max) -->
             <TextView
                 android:id="@+id/txtBri"
                 style="@style/Muted"
                 android:layout_marginTop="8dp" />
-            <com.google.android.material.slider.RangeSlider
+            <com.svaug.huemusique.RangeBar
                 android:id="@+id/rangeBri"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="1"
-                android:valueFrom="0"
-                android:valueTo="100" />
+                android:layout_height="wrap_content" />
             <TextView
                 android:id="@+id/txtDelay"
                 style="@style/Muted"
@@ -246,7 +266,10 @@
                 android:id="@+id/seekDelay"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="50" />
+                android:max="50"
+                android:progressBackgroundTint="@color/track"
+                android:progressTint="@color/accent"
+                android:thumbTint="@color/accent" />
             <CheckBox
                 android:id="@+id/chkRestore"
                 android:layout_width="match_parent"

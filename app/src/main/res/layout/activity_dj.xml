@@ -71,8 +71,10 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp" />
+            android:paddingStart="8dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp" />
     </HorizontalScrollView>
 
     <!-- Boutons à maintenir (2 × 2) -->
@@ -140,5 +142,6 @@
         style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Effet suivant ›" />
+        android:text="Effet suivant ›"
+        android:textColor="@color/text" />
 </LinearLayout>
