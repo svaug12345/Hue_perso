@@ -78,7 +78,7 @@ class ShowService : Service() {
         if (capture != null && ShowEngine.projection == null) {
             try {
                 val mpm = getSystemService(MediaProjectionManager::class.java)
-                val mp = mpm.getMediaProjection(ShowEngine.captureCode, capture)
+                val mp = mpm.getMediaProjection(ShowEngine.captureCode, capture) ?: throw IllegalStateException("capture refusée")
                 // Si Android coupe la capture (ex. : l'utilisateur la stoppe depuis la barre d'état), on arrête tout
                 mp.registerCallback(object : MediaProjection.Callback() {
                     override fun onStop() { ShowEngine.stop(this@ShowService) }

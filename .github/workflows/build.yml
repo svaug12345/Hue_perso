@@ -25,8 +25,15 @@ jobs:
         with:
           gradle-version: "8.11.1"   # minimum demandé par le plugin Android 8.9
 
+      # En cas d'erreur, les lignes "e: …" de Kotlin sont remontées en annotations
+      # (visibles directement sur la page du build, sans ouvrir les logs)
       - name: Compiler l'APK
-        run: gradle assembleRelease
+        run: |
+          set -o pipefail
+          gradle assembleRelease 2>&1 | tee build.log || {
+            grep -E "^e: |error:|ERROR" build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Lire le numéro de version
         id: version
