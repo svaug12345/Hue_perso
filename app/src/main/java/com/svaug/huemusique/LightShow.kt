@@ -15,7 +15,7 @@ enum class Mode(val label: String, val info: String) {
     AMBIANCE("Ambiance douce",
         "Transitions lentes : les basses donnent les premières couleurs de la palette, les aigus les dernières. Idéal pour un dîner."),
     STROBE("Stroboscope",
-        "Flash plein pot sur chaque battement, noir entre deux. Toutes les lampes ensemble. ⚠️ À éviter avec des personnes sensibles aux flashs."),
+        "Flashs blancs plein pot calés sur le tempo (4 flashs par temps en mode fluide), noir entre deux. ⚠️ À éviter avec des personnes sensibles aux flashs."),
     EXPLOSION("Explosion",
         "Lumière calme et tamisée… puis quand la musique part d'un coup (le « drop »), tout s'allume en grand et les couleurs s'emballent pendant quelques secondes."),
 }
@@ -73,11 +73,41 @@ object Palettes {
 }
 
 /**
- * Le "chef d'orchestre" : transforme chaque paquet de son en couleur pour chaque lampe,
- * puis un second fil envoie ces couleurs au pont, sans dépasser ~10 ordres par seconde
- * (au-delà, le pont Hue sature et les lampes rament).
+ * Mode DJ : ce que l'utilisateur fait avec ses doigts sur l'écran DJ.
+ * Ces commandes passent PAR-DESSUS l'effet musical en cours.
  */
-class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
+object Dj {
+    @Volatile var touching = false   // doigt posé sur le pad de couleurs
+    @Volatile var hue = 0f           // couleur choisie au doigt (degrés)
+    @Volatile var level = 1f         // luminosité choisie au doigt (0..1)
+    @Volatile var flash = false      // bouton Flash maintenu
+    @Volatile var strobe = false     // bouton Strobo maintenu
+    @Volatile var black = false      // bouton Noir maintenu
+    @Volatile var wave = false       // bouton Vague maintenu
+    @Volatile var lockHue = -1f      // couleur verrouillée par une pastille (-1 = aucune)
+
+    fun reset() {
+        touching = false; flash = false; strobe = false; black = false; wave = false; lockHue = -1f
+    }
+}
+
+/**
+ * Le "chef d'orchestre" : transforme chaque paquet de son en couleur pour chaque lampe,
+ * puis un second fil envoie ces couleurs au pont :
+ *  - mode classique : ~10 ordres par seconde au maximum (au-delà, le pont sature)
+ *  - mode fluide (stream non null) : 50 images par seconde pour toutes les lampes d'un coup
+ */
+class LightShow(
+    private val bridge: HueBridge,
+    private val ids: List<String>,
+    private val stream: HueStream? = null,
+) {
+    /** Mode fluide : permet des effets beaucoup plus rapides (vrai stroboscope). */
+    private val fast = stream != null
+    /** Durée d'un battement (ms), donnée par le tempo détecté ou tapé. */
+    @Volatile var beatMs = 500L
+    /** Appelé si le flux du mode fluide s'interrompt. */
+    @Volatile var onStreamError: ((String) -> Unit)? = null
 
     @Volatile var mode = Mode.PULSE
     /** Changer de palette = toutes les lampes passent en priorité pour un effet immédiat. */
@@ -101,6 +131,7 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
         var bri = 1          // luminosité 1..254
         var tt = 1           // durée de transition, en dixièmes de seconde
         var urgent = false   // un battement vient de tomber : à envoyer en priorité
+        var off = false      // noir complet (mode fluide ; en classique = luminosité minimale)
         var sentHue = -1
         var sentSat = -1
         var sentBri = -1
@@ -122,7 +153,8 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
         }
     }
 
-    private val targets = List(ids.size) { Target() }
+    /** Un "emplacement" par lampe (classique) ou par canal de la zone (fluide). */
+    private val targets = List(stream?.channels?.size ?: ids.size) { Target() }
     private val lock = Any()
     @Volatile private var running = false
     private var sender: Thread? = null
@@ -138,10 +170,13 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
     private var ambPos = 0f         // 0 = plutôt basses, 1 = plutôt aigus
     private var burst = 0f          // Explosion : 1 au drop, redescend en ~5 s
     private var lastDrop = 0L
+    private var lastBeatAt = 0L     // moment du dernier battement (stroboscope)
+    private var lastDjSig = 0       // "signature" des commandes DJ, pour repérer un changement
 
     fun start() {
         running = true
-        sender = Thread({ sendLoop() }, "hue").apply { start() }
+        val st = stream
+        sender = Thread({ if (st != null) streamLoop(st) else sendLoop() }, "hue").apply { start() }
     }
 
     fun stop() {
@@ -153,8 +188,9 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
 
     /** Appelé ~43 fois par seconde par l'analyseur audio. */
     fun onFrame(f: AudioFrame) {
-        val n = ids.size
+        val n = targets.size
         if (n == 0) return
+        val now = System.currentTimeMillis()
         level = level * 0.7f + f.level * 0.3f
         slowLevel = slowLevel * 0.95f + f.level * 0.05f
         calmLevel = calmLevel * 0.992f + f.level * 0.008f
@@ -165,6 +201,7 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
         if (colorIdx >= size) colorIdx = 0   // on vient peut-être de passer à une palette plus courte
 
         synchronized(lock) {
+            for (t in targets) t.off = false
             when (mode) {
                 Mode.PULSE -> {
                     if (f.beat) colorIdx = (colorIdx + 1) % size
@@ -211,20 +248,28 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
                     }
                 }
                 Mode.STROBE -> {
-                    // Toutes les lampes ensemble : couleur suivante à chaque flash
-                    if (f.beat) colorIdx = (colorIdx + 1) % size
-                    val lit = flash > 0.45f   // allumé ~0,1 s après le battement, puis noir
+                    // Flashs calés sur le tempo : 1 par temps en classique (le pont ne suit pas plus vite),
+                    // 4 par temps (doubles croches) en mode fluide. Le 1er flash du temps est en couleur.
+                    if (f.beat) { colorIdx = (colorIdx + 1) % size; lastBeatAt = now }
+                    val period = beatMs.coerceIn(250L, 1500L)
+                    val since = now - lastBeatAt
+                    val sub = if (fast) period / 4 else period
+                    val onMs = if (fast) 35L else 130L
+                    val lit = since < period + 60 && (since % sub) < onMs
+                    val first = since < sub
                     for (i in 0 until n) {
                         val t = targets[i]
-                        t.hue = degToHue(p.hues[colorIdx].toFloat())
-                        t.sat = p.sats[colorIdx]
-                        t.bri = if (lit) briFrom(1f) else briFrom(0f)
-                        t.tt = 0          // pas de fondu : coupé net
+                        t.hue = if (first) degToHue(p.hues[colorIdx].toFloat()) else degToHue(40f)
+                        t.sat = if (first) p.sats[colorIdx] else 0      // 0 = blanc
+                        t.bri = if (lit) 254 else briFrom(0f)           // plein pot, quel que soit le max
+                        t.off = !lit && fast                            // vrai noir en mode fluide
+                        t.tt = 0
                         if (f.beat) t.urgent = true
                     }
                 }
                 Mode.EXPLOSION -> explosion(f, n, p)
             }
+            applyDj(n, now)
             val t0 = targets[0]
             screenColor = Color.HSVToColor(
                 floatArrayOf(t0.hue * 360f / 65535f, t0.sat / 254f, 0.35f + 0.65f * t0.bri / 254f)
@@ -274,6 +319,86 @@ class LightShow(private val bridge: HueBridge, private val ids: List<String>) {
                 t.tt = 8   // fondus lents
             }
             if (drop) t.urgent = true
+        }
+    }
+
+    /** Commandes du mode DJ, appliquées par-dessus l'effet musical (la plus prioritaire d'abord). */
+    private fun applyDj(n: Int, now: Long) {
+        val d = Dj
+        val white = degToHue(40f)
+        if (d.lockHue >= 0f) for (t in targets) { t.hue = degToHue(d.lockHue); t.sat = 254 }
+        when {
+            d.black -> for (t in targets) { t.off = true; t.bri = 1; t.tt = 0 }
+            d.flash -> for (t in targets) { t.hue = white; t.sat = 0; t.bri = 254; t.tt = 0 }
+            d.strobe -> {
+                // ~11 flashs/s en fluide ; ~2,5/s en classique (limite du pont)
+                val lit = if (fast) now % 90 < 35 else now % 400 < 160
+                for (t in targets) {
+                    t.hue = white; t.sat = 0; t.tt = 0
+                    t.bri = if (lit) 254 else 1
+                    t.off = !lit && fast
+                }
+            }
+            d.touching -> for (t in targets) {
+                t.hue = degToHue(d.hue); t.sat = 254; t.tt = 0
+                t.bri = (1 + d.level * 253).roundToInt().coerceIn(1, 254)
+            }
+            d.wave -> {
+                // Une seule lampe allumée à la fois, qui se déplace de gauche à droite
+                val pos = ((now / (if (fast) 120 else 350)) % n).toInt()
+                for (i in 0 until n) {
+                    val t = targets[i]
+                    t.bri = if (i == pos) 254 else 1
+                    t.off = fast && i != pos
+                    t.tt = 0
+                }
+            }
+        }
+        // Une commande DJ vient de changer : toutes les lampes passent en priorité
+        val sig = (if (d.black) 1 else 0) + (if (d.flash) 2 else 0) + (if (d.strobe) 4 else 0) +
+            (if (d.touching) 8 else 0) + (if (d.wave) 16 else 0) + (if (d.lockHue >= 0f) 32 else 0)
+        if (sig != lastDjSig) {
+            lastDjSig = sig
+            for (t in targets) t.urgent = true
+        }
+    }
+
+    /**
+     * Mode fluide : 50 fois par seconde, on envoie la couleur de TOUTES les lampes.
+     * Les transitions ("tt") sont refaites ici par un fondu progressif vers la couleur voulue.
+     */
+    private fun streamLoop(st: HueStream) {
+        val n = targets.size
+        val cur = FloatArray(n * 3)
+        val rgb = IntArray(n * 3)
+        val hsv = FloatArray(3)
+        try {
+            while (running) {
+                val t0 = System.currentTimeMillis()
+                synchronized(lock) {
+                    for (i in 0 until n) {
+                        val t = targets[i]
+                        hsv[0] = t.hue * 360f / 65535f
+                        hsv[1] = t.sat / 254f
+                        hsv[2] = if (t.off) 0f else t.bri / 254f
+                        val c = Color.HSVToColor(hsv)
+                        // Part du chemin parcourue en 20 ms : tout (tt = 0) ou 20 ms / durée du fondu
+                        val k = if (t.tt <= 0) 1f else (0.02f / (t.tt * 0.1f)).coerceAtMost(1f)
+                        val goal = floatArrayOf(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
+                        for (j in 0..2) {
+                            cur[i * 3 + j] += (goal[j] - cur[i * 3 + j]) * k
+                            rgb[i * 3 + j] = (cur[i * 3 + j] * 65535f).roundToInt().coerceIn(0, 65535)
+                        }
+                    }
+                }
+                st.send(rgb)
+                val wait = 20L - (System.currentTimeMillis() - t0)
+                if (wait > 0) Thread.sleep(wait)
+            }
+        } catch (e: InterruptedException) {
+            // arrêt demandé
+        } catch (e: Exception) {
+            if (running) onStreamError?.invoke("Flux interrompu : ${e.message}")
         }
     }
 

@@ -6,6 +6,7 @@ import android.media.projection.MediaProjection
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /**
  * Le "moteur" du spectacle, indépendant de l'écran : il continue de tourner quand
@@ -26,6 +27,16 @@ object ShowEngine {
     @Volatile private var show: LightShow? = null
     @Volatile private var bridge: HueBridge? = null
     @Volatile private var saved: Map<String, JSONObject> = emptyMap()
+    @Volatile private var stream: HueStream? = null
+    @Volatile private var streamArea: String? = null
+    /** true quand le mode fluide (streaming) tourne vraiment. */
+    @Volatile var fluid = false
+        private set
+
+    /** Tempo détecté (0 = inconnu), ou tapé à la main. */
+    @Volatile var bpm = 0
+        private set
+    private val beatTimes = ArrayDeque<Long>()
 
     // ---- Son du téléphone (Deezer…) : autorisation de capture donnée par l'utilisateur
     /** Réponse de la fenêtre Android « Commencer l'enregistrement ? », transmise au service. */
@@ -50,12 +61,16 @@ object ShowEngine {
     @Volatile var halfTempo = false
     /** Retard des lumières en ms (une enceinte Bluetooth joue le son ~0,2 s en retard). */
     @Volatile var delayMs = 0
+    /** Enchaînement auto : l'appli change d'effet toute seule, comme un DJ. */
+    @Volatile var autoChain = false
+    private var chainBeats = 0
     private var beatNo = 0
     /** File d'attente des paquets de son retardés (utilisée uniquement par le fil audio). */
     private val delayed = ArrayDeque<Pair<Long, AudioFrame>>()
 
     // ---- Abonnements de l'écran (null quand l'appli est en arrière-plan)
-    @Volatile var onFrame: ((AudioFrame, Int) -> Unit)? = null
+    /** (paquet de son, couleur affichée, BPM) */
+    @Volatile var onFrame: ((AudioFrame, Int, Int) -> Unit)? = null
     @Volatile var onState: (() -> Unit)? = null
     @Volatile var onError: ((String) -> Unit)? = null
 
@@ -63,7 +78,13 @@ object ShowEngine {
      * @param phoneSound true = écouter le son du téléphone (captureCode/captureData doivent être remplis)
      * @param knownState état des lampes déjà photographié (aperçu de palette en cours), sinon null
      */
-    fun start(ctx: Context, br: HueBridge, ids: List<String>, phoneSound: Boolean, knownState: Map<String, JSONObject>?) {
+    /**
+     * @param areaId / clientKey : zone de divertissement pour le mode fluide (null = mode classique)
+     */
+    fun start(
+        ctx: Context, br: HueBridge, ids: List<String>, phoneSound: Boolean,
+        knownState: Map<String, JSONObject>?, areaId: String?, clientKey: String?,
+    ) {
         if (playing) return
         playing = true
         bridge = br
@@ -74,8 +95,34 @@ object ShowEngine {
         ContextCompat.startForegroundService(app, Intent(app, ShowService::class.java))
         onState?.invoke()
         io.execute {
+            // Mode fluide : on récupère la zone (canaux + lampes) avant tout
+            var area: EntArea? = null
+            if (areaId != null && clientKey != null) {
+                area = try { br.entertainmentAreas().firstOrNull { it.id == areaId } } catch (e: Exception) { null }
+                if (area == null) onError?.invoke("Zone de divertissement introuvable : mode classique.")
+            }
             // Photo de l'état actuel des lampes, pour les remettre comme avant à la fin
-            saved = knownState ?: try { br.snapshot(ids) } catch (e: Exception) { emptyMap() }
+            val snapIds = area?.lightIds ?: ids
+            saved = knownState ?: try { br.snapshot(snapIds) } catch (e: Exception) { emptyMap() }
+
+            // Démarrage du flux (mode fluide). En cas d'échec, on retombe sur le mode classique.
+            var st: HueStream? = null
+            if (area != null && clientKey != null) {
+                try {
+                    br.setStreaming(area.id, true)
+                    streamArea = area.id
+                    val hs = HueStream(br.ip, br.user ?: "", clientKey, area.id, area.channels)
+                    hs.connect()
+                    st = hs
+                } catch (e: Exception) {
+                    onError?.invoke("Mode fluide indisponible (${e.message ?: "erreur"}) : mode classique.")
+                    try { br.setStreaming(area.id, false) } catch (e2: Exception) { }
+                    streamArea = null
+                }
+            }
+            stream = st
+            fluid = st != null
+            onState?.invoke()
 
             // Son du téléphone : on attend (3 s max) que le service ait créé le jeton de capture
             var mp: MediaProjection? = null
@@ -92,7 +139,10 @@ object ShowEngine {
             }
             if (!playing) return@execute   // arrêté entre-temps
 
-            val s = LightShow(br, ids)
+            // En mode classique sans lampes choisies mais avec une zone : on prend les lampes de la zone
+            val classicIds = if (ids.isEmpty() && area != null) area.lightIds else ids
+            val s = LightShow(br, classicIds, st)
+            s.onStreamError = { msg -> onError?.invoke(msg); stop(app) }
             s.mode = mode
             s.palette = palette
             s.minBri = minBri
@@ -129,7 +179,47 @@ object ShowEngine {
         }
     }
 
+    /**
+     * Estimation du tempo : on garde les moments des derniers battements détectés,
+     * on prend l'écart médian entre deux (robuste aux battements ratés ou en trop)
+     * et on le ramène entre 75 et 170 BPM (doublé ou divisé par deux si besoin).
+     */
+    private fun noteBeat(now: Long) {
+        beatTimes.addLast(now)
+        while (beatTimes.size > 16) beatTimes.removeFirst()
+        while (beatTimes.isNotEmpty() && now - beatTimes.first() > 10000) beatTimes.removeFirst()
+        if (beatTimes.size < 5) return
+        val gaps = beatTimes.zipWithNext { a, b -> b - a }.filter { it in 250L..1500L }.sorted()
+        if (gaps.size < 4) return
+        var b = 60000.0 / gaps[gaps.size / 2]
+        while (b < 75) b *= 2
+        while (b > 170) b /= 2
+        // Lissage pour que l'affichage ne saute pas à chaque battement
+        bpm = if (bpm == 0) b.roundToInt() else ((bpm * 3 + b) / 4).roundToInt()
+    }
+
+    /** Effet suivant (bouton de la notification, mode DJ, enchaînement auto). */
+    fun nextMode() {
+        val all = Mode.values()
+        mode = all[(mode.ordinal + 1) % all.size]
+        chainBeats = 0
+        onState?.invoke()
+    }
+
+    /** Enchaînement auto : combien de battements on reste sur chaque effet. */
+    private fun chainLength(m: Mode) = when (m) {
+        Mode.STROBE -> 8          // le strobo, c'est fort mais court
+        Mode.AMBIANCE -> 0        // l'ambiance douce n'est pas dans l'enchaînement
+        else -> 32
+    }
+
     private fun play(f: AudioFrame, s: LightShow) {
+        val now = System.currentTimeMillis()
+        if (f.beat) noteBeat(now)
+        if (beatTimes.isNotEmpty() && now - beatTimes.last() > 10000) { beatTimes.clear(); bpm = 0 }
+        val shownBpm = if (tempo.periodMs > 0) tempo.bpm else bpm
+        if (shownBpm > 0) s.beatMs = 60000L / shownBpm
+
         // Tempo tapé : c'est l'horloge qui décide des battements, pas l'analyse du son
         var beat = if (tempo.periodMs > 0) tempo.beatNow() else f.beat
         // Demi-tempo : 1 battement sur 2 (on garde le 1er, le 3e, le 5e…)
@@ -137,9 +227,21 @@ object ShowEngine {
             beatNo++
             if (halfTempo && beatNo % 2 == 0) beat = false
         }
+        // Enchaînement auto des effets
+        if (beat && autoChain) {
+            chainBeats++
+            val len = chainLength(mode)
+            if (len == 0 || chainBeats >= len) {
+                var next = mode
+                do { next = Mode.values()[(next.ordinal + 1) % Mode.values().size] } while (chainLength(next) == 0)
+                mode = next
+                chainBeats = 0
+                onState?.invoke()
+            }
+        }
         val frame = if (beat == f.beat) f else f.copy(beat = beat)
         s.onFrame(frame)
-        onFrame?.invoke(frame, s.screenColor)
+        onFrame?.invoke(frame, s.screenColor, shownBpm)
     }
 
     fun stop(ctx: Context) {
@@ -152,6 +254,14 @@ object ShowEngine {
         io.execute {
             analyzer?.stop(); analyzer = null
             show?.stop(); show = null
+            // Fin du flux : on ferme le DTLS et on rend la zone au pont
+            stream?.close(); stream = null
+            fluid = false
+            val area = streamArea
+            streamArea = null
+            if (area != null) try { bridge?.setStreaming(area, false) } catch (e: Exception) { }
+            Dj.reset()
+            beatTimes.clear(); bpm = 0
             // On rend le jeton de capture (fin de l'icône "enregistrement" d'Android)
             try { projection?.stop() } catch (e: Exception) { }
             projection = null

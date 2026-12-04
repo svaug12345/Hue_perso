@@ -7,6 +7,14 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v2.0.0
+- **Tempo affiché** (BPM détecté automatiquement, ou tapé) sur le visuel
+- **Mode fluide** : API Entertainment de Hue (DTLS, 50 images/s) via une zone de divertissement — vrai stroboscope, fondus parfaits ; retour automatique au mode classique en cas de souci
+- **Stroboscope** beaucoup plus violent : flashs blancs plein pot calés sur le tempo (4 par temps en mode fluide)
+- **Mode DJ** : pad de couleurs au doigt, pastilles pour verrouiller une couleur, boutons à maintenir Flash / Strobo / Noir / Vague, changement d'effet en un geste
+- **Enchaînement auto** des effets (32 temps chacun, 8 pour le strobo)
+- Notification : bouton **Effet suivant**
+
 ## Nouveautés v1.3.0
 - **Son du téléphone** : l'appli peut écouter directement ce que joue le téléphone (Deezer, Spotify…), sans micro (Android 10+, autorisation « Commencer » à chaque lancement)
 - **Retard des lumières** réglable (utile quand le son sort sur une enceinte Bluetooth)
@@ -56,12 +64,13 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `AudioAnalyzer.kt` | micro + FFT + détection des battements |
 | `TempoClock.kt` | tempo tapé à la main |
 | `LightShow.kt` | effets, palettes, envoi des couleurs au pont |
-| `VisuView.kt` | le visuel à l'écran |
+| `VisuView.kt` | le visuel à l'écran (avec le BPM) |
+| `HueStream.kt` | mode fluide : flux DTLS vers le pont (API Entertainment) |
+| `DjActivity.kt`, `DjPadView.kt` | écran DJ |
 
 ## Compilation
 GitHub Actions compile l'APK à chaque push → onglet **Releases** du dépôt.
 ⚠️ Augmenter `versionCode` et `versionName` dans `app/build.gradle.kts` à chaque mise à jour.
 
 ## Idées pour la suite
-- API **Entertainment** de Hue (flux en continu, 25 images/s, beaucoup plus fluide)
 - Palettes personnalisées

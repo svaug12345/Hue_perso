@@ -17,6 +17,12 @@ import javax.net.ssl.X509TrustManager
 /** Une lampe du pont : son numéro, son nom, si elle fait de la couleur, si elle répond, si elle est allumée. */
 data class Lamp(val id: String, val name: String, val color: Boolean, val reachable: Boolean, val on: Boolean)
 
+/**
+ * Une "zone de divertissement" créée dans l'appli Philips Hue (Paramètres → Zones de divertissement).
+ * channels = numéros de canaux du flux, triés de gauche à droite ; lightIds = numéros "v1" des lampes.
+ */
+data class EntArea(val id: String, val name: String, val channels: List<Int>, val lightIds: List<String>)
+
 /** Une pièce telle que réglée dans l'appli Philips Hue (Salon, Cuisine…) et ses lampes. */
 data class Room(val id: String, val name: String, val lights: List<String>)
 
@@ -103,11 +109,63 @@ class HueBridge(val ip: String, var user: String?) {
      * le pont répond "link button not pressed" → on renvoie null.
      * Une fois appuyé (30 s pour le faire), il renvoie un identifiant à garder précieusement.
      */
-    fun tryPair(): String? {
-        val txt = call("POST", "/api", JSONObject().put("devicetype", "hue_musique#android"))
+    fun tryPair(): Pair<String, String?>? {
+        // generateclientkey : le pont donne aussi une clé secrète, nécessaire au mode fluide (streaming)
+        val txt = call("POST", "/api",
+            JSONObject().put("devicetype", "hue_musique#android").put("generateclientkey", true))
         val first = JSONArray(txt).optJSONObject(0) ?: return null
         val ok = first.optJSONObject("success") ?: return null
-        return ok.optString("username").ifBlank { null }
+        val u = ok.optString("username").ifBlank { null } ?: return null
+        return u to ok.optString("clientkey").ifBlank { null }
+    }
+
+    // ------------------------------------------------------------ API v2 (mode fluide)
+
+    /** L'API "v2" du pont : toujours en https, l'identifiant passe dans un en-tête. */
+    private fun callV2(method: String, path: String, body: JSONObject? = null): String {
+        val rb = body?.toString()?.toRequestBody(JSON)
+        val req = Request.Builder()
+            .url("https://$ip$path")
+            .header("hue-application-key", user ?: "")
+            .method(method, rb)
+            .build()
+        client.newCall(req).execute().use { r ->
+            val txt = r.body?.string() ?: ""
+            if (!r.isSuccessful) throw IOException("le pont répond ${r.code}")
+            return txt
+        }
+    }
+
+    /** Les zones de divertissement du pont, avec leurs canaux et leurs lampes. */
+    fun entertainmentAreas(): List<EntArea> {
+        // Correspondance identifiant v2 d'une lampe → numéro v1 ("/lights/3" → "3")
+        val lights = JSONObject(callV2("GET", "/clip/v2/resource/light")).optJSONArray("data") ?: JSONArray()
+        val v1 = HashMap<String, String>()
+        for (i in 0 until lights.length()) {
+            val l = lights.getJSONObject(i)
+            val old = l.optString("id_v1")
+            if (old.startsWith("/lights/")) v1[l.getString("id")] = old.removePrefix("/lights/")
+        }
+        val data = JSONObject(callV2("GET", "/clip/v2/resource/entertainment_configuration"))
+            .optJSONArray("data") ?: JSONArray()
+        return (0 until data.length()).map { i ->
+            val c = data.getJSONObject(i)
+            val chans = c.optJSONArray("channels") ?: JSONArray()
+            // Canaux triés de gauche à droite (position x dans la pièce) pour les effets de vague
+            val ch = (0 until chans.length()).map { chans.getJSONObject(it) }
+                .sortedBy { it.optJSONObject("position")?.optDouble("x", 0.0) ?: 0.0 }
+                .map { it.getInt("channel_id") }
+            val ls = c.optJSONArray("light_services") ?: JSONArray()
+            val ids = (0 until ls.length()).mapNotNull { v1[ls.getJSONObject(it).optString("rid")] }
+            val name = c.optJSONObject("metadata")?.optString("name")?.ifBlank { null } ?: "Zone"
+            EntArea(c.getString("id"), name, ch, ids)
+        }
+    }
+
+    /** Démarre / arrête le mode streaming d'une zone (le pont n'écoute le flux qu'une fois démarré). */
+    fun setStreaming(areaId: String, on: Boolean) {
+        callV2("PUT", "/clip/v2/resource/entertainment_configuration/$areaId",
+            JSONObject().put("action", if (on) "start" else "stop"))
     }
 
     fun lamps(): List<Lamp> {

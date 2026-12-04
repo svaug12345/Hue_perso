@@ -30,6 +30,14 @@
                 android:layout_height="wrap_content"
                 android:textColor="@color/muted"
                 android:textSize="13sp" />
+            <!-- Mode DJ -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDj"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="🎛 DJ" />
             <!-- ⚙ : affiche / masque le réglage du pont (caché une fois connecté) -->
             <TextView
                 android:id="@+id/btnSettings"
@@ -90,6 +98,16 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="Choisir les pièces et les lampes" />
+            <CheckBox
+                android:id="@+id/chkStream"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Mode fluide (zone de divertissement Hue)" />
+            <TextView
+                android:id="@+id/txtStream"
+                style="@style/Muted"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- Source du son -->
@@ -178,6 +196,12 @@
             <TextView
                 android:id="@+id/txtModeInfo"
                 style="@style/Muted" />
+            <CheckBox
+                android:id="@+id/chkAuto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Enchaînement auto des effets (comme un DJ)" />
         </LinearLayout>
 
         <!-- Assortiments de couleurs -->

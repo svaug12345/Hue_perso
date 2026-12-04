@@ -21,16 +21,24 @@ class VisuView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private var level = 0f
     private var flash = 0f
     private var lightColor = Color.parseColor("#3CC2B8")
+    private var bpm = 0
 
     private val accent = Color.parseColor("#3CC2B8")
     private val track = Color.parseColor("#26393C")
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Gros chiffre du tempo, en haut à gauche du visuel */
+    private val bpmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#E6F1F1")
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 30f, resources.displayMetrics)
+        isFakeBoldText = true
+    }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#9DB3B5")
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics)
     }
 
-    fun update(f: AudioFrame, c: Int) {
+    fun update(f: AudioFrame, c: Int, tempo: Int) {
+        bpm = tempo
         bass = f.bass; mid = f.mid; treble = f.treble
         level = level * 0.6f + f.level * 0.4f
         flash = if (f.beat) 1f else flash * 0.85f
@@ -39,7 +47,7 @@ class VisuView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     }
 
     fun reset() {
-        bass = 0f; mid = 0f; treble = 0f; level = 0f; flash = 0f
+        bass = 0f; mid = 0f; treble = 0f; level = 0f; flash = 0f; bpm = 0
         lightColor = accent
         invalidate()
     }
@@ -63,6 +71,11 @@ class VisuView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         // Cœur qui suit le volume
         fill.alpha = 255
         canvas.drawCircle(cx, cy, r * (0.3f + 0.5f * level), fill)
+
+        // Tempo : le chiffre "pulse" (s'éclaire) sur chaque battement
+        bpmPaint.alpha = (140 + 115 * flash).toInt().coerceIn(0, 255)
+        canvas.drawText(if (bpm > 0) "$bpm" else "—", 0f, bpmPaint.textSize, bpmPaint)
+        canvas.drawText("BPM", 0f, bpmPaint.textSize + label.textSize * 1.4f, label)
 
         // Barres des fréquences
         val names = arrayOf("Basses", "Médiums", "Aigus")

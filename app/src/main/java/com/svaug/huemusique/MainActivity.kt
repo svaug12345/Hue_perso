@@ -1,6 +1,7 @@
 package com.svaug.huemusique
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -110,6 +111,14 @@ class MainActivity : AppCompatActivity() {
         b.btnBridge.setOnClickListener { searchBridge() }
         b.btnBridge.setOnLongClickListener { askIp(); true }
         b.btnLamps.setOnClickListener { chooseLamps() }
+        b.btnDj.setOnClickListener { openDj() }
+        setupStream()
+        b.chkAuto.isChecked = prefs.getBoolean("auto", false)
+        ShowEngine.autoChain = b.chkAuto.isChecked
+        b.chkAuto.setOnCheckedChangeListener { _, c ->
+            prefs.edit().putBoolean("auto", c).apply()
+            ShowEngine.autoChain = c
+        }
         b.btnStart.setOnClickListener { if (ShowEngine.playing) ShowEngine.stop(this) else tryStart() }
 
         applySettings()
@@ -119,7 +128,7 @@ class MainActivity : AppCompatActivity() {
     /** On s'abonne au moteur seulement quand l'écran est visible (inutile de dessiner sinon). */
     override fun onResume() {
         super.onResume()
-        ShowEngine.onFrame = { f, c -> ui.post { b.visu.update(f, c) } }
+        ShowEngine.onFrame = { f, c, bpm -> ui.post { b.visu.update(f, c, bpm) } }
         ShowEngine.onState = { ui.post { refresh(); if (!ShowEngine.playing) b.visu.reset() } }
         ShowEngine.onError = { msg -> ui.post { toast(msg) } }
         refresh()
@@ -150,6 +159,17 @@ class MainActivity : AppCompatActivity() {
                           else prefs.getString("lampsLabel", null) ?: "${selectedIds().size} lampe(s)"
         b.btnLamps.isEnabled = br != null
         b.btnStart.text = if (ShowEngine.playing) "■  Arrêter" else "▶  Lancer la musique-lumière"
+        // L'effet a pu changer tout seul (enchaînement auto, notification, écran DJ)
+        for (i in 0 until b.rgMode.childCount) {
+            val rb = b.rgMode.getChildAt(i) as? RadioButton ?: continue
+            if (rb.tag == ShowEngine.mode.name && !rb.isChecked) rb.isChecked = true
+        }
+        refreshStream()
+        // Le mode DJ a été demandé avant le lancement : on l'ouvre dès que ça tourne
+        if (pendingDj && ShowEngine.playing) {
+            pendingDj = false
+            startActivity(Intent(this, DjActivity::class.java))
+        }
     }
 
     private fun refreshTempo() {
@@ -426,12 +446,14 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             val br = HueBridge(ip, null)
             var user: String? = null
+            var key: String? = null
             var err: String? = null
             var errors = 0
             for (i in 0 until 30) {
                 if (pairingCancelled) break
                 try {
-                    user = br.tryPair()
+                    val res = br.tryPair()
+                    if (res != null) { user = res.first; key = res.second }
                 } catch (e: Exception) {
                     err = e.message
                     errors++
@@ -441,6 +463,7 @@ class MainActivity : AppCompatActivity() {
                 Thread.sleep(1000)
             }
             val u = user
+            val k = key
             val error = err
             ui.post {
                 dlg.dismiss()
@@ -448,7 +471,7 @@ class MainActivity : AppCompatActivity() {
                     br.user = u
                     bridge = br
                     showBridge = false   // connecté : on range le réglage du pont
-                    prefs.edit().putString("ip", ip).putString("user", u).apply()
+                    prefs.edit().putString("ip", ip).putString("user", u).putString("clientkey", k).apply()
                     toast("Pont associé !")
                     refresh()
                     chooseLamps()
@@ -567,11 +590,93 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // ---------------------------------------------------------------- mode DJ
+
+    /** DJ demandé alors que la musique-lumière ne tourne pas : on lance d'abord, puis on ouvre. */
+    private var pendingDj = false
+
+    private fun openDj() {
+        if (ShowEngine.playing) {
+            startActivity(Intent(this, DjActivity::class.java))
+        } else {
+            pendingDj = true
+            tryStart()
+        }
+    }
+
+    // ---------------------------------------------------------------- mode fluide
+
+    /** Mode fluide prêt = case cochée + zone choisie + clé de streaming obtenue à l'association. */
+    private fun streamReady() = b.chkStream.isChecked &&
+        prefs.getString("areaId", null) != null && prefs.getString("clientkey", null) != null
+
+    private fun setupStream() {
+        b.chkStream.isChecked = prefs.getBoolean("stream", false)
+        b.chkStream.setOnCheckedChangeListener { _, c ->
+            prefs.edit().putBoolean("stream", c).apply()
+            if (c) {
+                when {
+                    bridge == null -> toast("Connecte d'abord le pont.")
+                    // Les associations faites avant la v2.0 n'ont pas la clé de streaming
+                    prefs.getString("clientkey", null) == null -> MaterialAlertDialogBuilder(this)
+                        .setTitle("Une association de plus")
+                        .setMessage("Le mode fluide a besoin d'une clé secrète que le pont ne donne qu'à l'association. " +
+                            "Il faut donc réassocier le pont une fois (appui sur son bouton).")
+                        .setPositiveButton("Réassocier") { _, _ -> bridge?.let { pair(it.ip) } }
+                        .setNegativeButton("Plus tard", null)
+                        .show()
+                    else -> chooseArea()
+                }
+            }
+            refreshStream()
+        }
+        b.txtStream.setOnClickListener { if (b.chkStream.isChecked) chooseArea() }
+    }
+
+    private fun refreshStream() {
+        val area = prefs.getString("areaName", null)
+        b.txtStream.text = when {
+            !b.chkStream.isChecked ->
+                "Jusqu'à 50 images/s au lieu de 10 ordres/s : vrai stroboscope, fondus parfaits. " +
+                "Il faut une zone de divertissement (appli Hue → Paramètres → Zones de divertissement)."
+            prefs.getString("clientkey", null) == null -> "⚠️ Réassociation du pont nécessaire."
+            area == null -> "⚠️ Touche ici pour choisir la zone de divertissement."
+            ShowEngine.playing && ShowEngine.fluid -> "Zone « $area » · flux actif ✓ (touche pour changer)"
+            else -> "Zone « $area » (touche pour changer). Les lampes de la zone remplacent le choix ci-dessus."
+        }
+    }
+
+    /** Liste des zones de divertissement du pont. */
+    private fun chooseArea() {
+        val br = bridge ?: return
+        io.execute {
+            val areas = try { br.entertainmentAreas() } catch (e: Exception) {
+                ui.post { toast("Impossible de lire les zones : ${e.message}") }
+                return@execute
+            }
+            ui.post {
+                if (areas.isEmpty()) {
+                    MaterialAlertDialogBuilder(this).setTitle("Aucune zone de divertissement")
+                        .setMessage("Crée-en une dans l'appli Philips Hue : Paramètres → Zones de divertissement → +, " +
+                            "en y mettant les lampes qui doivent danser. Puis reviens ici.")
+                        .setPositiveButton("OK", null).show()
+                    return@post
+                }
+                val names = areas.map { "${it.name}  (${it.channels.size} lampes)" }.toTypedArray()
+                MaterialAlertDialogBuilder(this).setTitle("Zone de divertissement")
+                    .setItems(names) { _, i ->
+                        prefs.edit().putString("areaId", areas[i].id).putString("areaName", areas[i].name).apply()
+                        refreshStream()
+                    }.show()
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- spectacle
 
     private fun tryStart() {
         if (bridge == null) return toast("Connecte d'abord le pont Hue.")
-        if (selectedIds().isEmpty()) {
+        if (selectedIds().isEmpty() && !streamReady()) {
             toast("Choisis au moins une lampe.")
             chooseLamps()
             return
@@ -612,6 +717,11 @@ class MainActivity : AppCompatActivity() {
         // Un aperçu de palette est en cours : on donne au moteur l'état d'ORIGINE des lampes
         val known = previewSaved
         previewSaved = null
-        ShowEngine.start(this, br, ids, phoneSound, known)
+        val stream = streamReady()
+        ShowEngine.start(
+            this, br, ids, phoneSound, known,
+            areaId = if (stream) prefs.getString("areaId", null) else null,
+            clientKey = if (stream) prefs.getString("clientkey", null) else null,
+        )
     }
 }

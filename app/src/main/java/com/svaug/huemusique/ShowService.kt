@@ -27,6 +27,7 @@ class ShowService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.svaug.huemusique.STOP"
+        const val ACTION_NEXT = "com.svaug.huemusique.NEXT"
         private const val CHANNEL = "spectacle"
         private const val NOTIF_ID = 1
     }
@@ -41,6 +42,11 @@ class ShowService : Service() {
         if (intent?.action == ACTION_STOP) {
             ShowEngine.stop(this)
             stopSelf()
+            return START_NOT_STICKY
+        }
+        // Bouton "Effet suivant" de la notification
+        if (intent?.action == ACTION_NEXT) {
+            ShowEngine.nextMode()
             return START_NOT_STICKY
         }
 
@@ -59,12 +65,18 @@ class ShowService : Service() {
             Intent(this, ShowService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val next = PendingIntent.getService(
+            this, 2,
+            Intent(this, ShowService::class.java).setAction(ACTION_NEXT),
+            PendingIntent.FLAG_IMMUTABLE
+        )
         val notif = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle("Hue Musique")
             .setContentText("Les lampes dansent sur la musique 🎶")
             .setContentIntent(open)
             .setOngoing(true)
+            .addAction(0, "Effet suivant", next)
             .addAction(0, "Arrêter", stop)
             .build()
         // Type "microphone" : obligatoire depuis Android 14 pour écouter en arrière-plan.

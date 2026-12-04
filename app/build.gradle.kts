@@ -12,8 +12,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 36
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "2.0.0"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour
@@ -40,6 +40,17 @@ android {
     }
 
     // Les avertissements de "lint" ne doivent pas bloquer la compilation sur GitHub
+    // Bouncy Castle contient des fichiers en double pour Java 9+, inutiles sur Android
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/versions/**/module-info.class",
+                "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA",
+            )
+        }
+    }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -58,4 +69,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     // OkHttp : les requêtes web vers le pont Hue (et le service de découverte de Philips)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Bouncy Castle : le chiffrement DTLS du mode fluide (API Entertainment de Hue)
+    implementation("org.bouncycastle:bctls-jdk18on:1.80")
 }
