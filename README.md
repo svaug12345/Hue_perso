@@ -76,7 +76,7 @@ Technique : l'interface est écrite en **Jetpack Compose** (plus de fichiers XML
 1. **Connecter le pont** : l'appli le cherche toute seule, puis on appuie sur le bouton rond du pont.
 2. **Qui danse ?** : cocher une pièce ou des lampes.
 3. Toucher une **ambiance** (ou choisir un effet et des couleurs), puis **Lancer**.
-4. Si les flashs ne tombent pas pile : **taper la scène en rythme**. −1 / +1 pour ajuster, « Retour à l'auto » pour revenir à la détection.
+4. Si les flashs ne tombent pas pile : **taper la scène en rythme** (3 tapes au moins). −1 / +1 pour ajuster, « Retour à l'auto » pour revenir à la détection.
 5. **Crème** : arrête et passe en lumière chaude tamisée. « Arrêter » remet les lampes comme avant (réglable).
 
 ## Effets

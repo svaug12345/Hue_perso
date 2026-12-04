@@ -123,6 +123,8 @@ class Model private constructor(private val app: Context) {
     /** Tempo affiché (0 = inconnu) ; tapped = il a été tapé à la main. */
     var bpm by mutableIntStateOf(0); private set
     var tapped by mutableStateOf(false); private set
+    /** Tapes déjà données quand le tempo n'est pas encore calé (1 ou 2) : pour afficher « Encore… ». */
+    var pendingTaps by mutableIntStateOf(0); private set
 
     var mode by mutableStateOf(Mode.PULSE); private set
     /** Numéro de la palette choisie, -1 = la palette "à part" (inventée par l'IA ou venue d'une ambiance). */
@@ -328,10 +330,21 @@ class Model private constructor(private val app: Context) {
 
     // ------------------------------------------------------------------ tempo tapé
 
-    /** Une tape sur la scène. Dès la 2e tape en rythme, c'est ce tempo qui commande les lampes. */
+    private val forgetTaps = Runnable { pendingTaps = 0 }
+
+    /** Une tape sur la scène. À la 3e tape en rythme, c'est ce tempo qui commande les lampes. */
     fun tap() {
-        tempo.tap()
-        if (tempo.periodMs > 0) { tapped = true; bpm = tempo.bpm }
+        val n = tempo.tap()
+        ui.removeCallbacks(forgetTaps)
+        if (tempo.periodMs > 0) {
+            tapped = true
+            bpm = tempo.bpm
+            pendingTaps = 0
+        } else {
+            // Pas encore assez de tapes : on encourage, et on oublie si l'utilisateur s'arrête (2 s)
+            pendingTaps = n
+            ui.postDelayed(forgetTaps, 2000)
+        }
     }
 
     fun nudge(d: Int) {
@@ -344,6 +357,7 @@ class Model private constructor(private val app: Context) {
     fun clearTempo() {
         tempo.clear()
         tapped = false
+        pendingTaps = 0
     }
 
     // ------------------------------------------------------------------ ambiances

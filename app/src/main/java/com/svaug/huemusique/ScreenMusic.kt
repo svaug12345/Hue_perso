@@ -204,7 +204,8 @@ private fun Stage(model: Model, modifier: Modifier) {
                     StagePill("+1") { model.nudge(+1) }
                 } else {
                     Text(
-                        "Tape ici en rythme si les lampes ne tombent pas pile",
+                        if (model.pendingTaps > 0) "Encore… (${model.pendingTaps}/3)"
+                        else "Tape ici en rythme si les lampes ne tombent pas pile",
                         style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center,
                     )

@@ -27,7 +27,9 @@ class TempoClock {
         if (taps.isNotEmpty() && now - taps.last() > 2000) taps.clear()
         taps.add(now)
         if (taps.size > 8) taps.removeAt(0)          // on garde les 8 dernières tapes
-        if (taps.size >= 2) {
+        // 3 tapes au minimum : deux touches accidentelles sur la scène ne changent pas le tempo,
+        // et la moyenne sur 2 intervalles est déjà nettement plus juste que sur un seul
+        if (taps.size >= 3) {
             val avg = (taps.last() - taps.first()) / (taps.size - 1)
             if (avg in 250L..2000L) {                   // entre 30 et 240 BPM
                 periodMs = avg
