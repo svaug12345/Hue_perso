@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <!-- En-tête -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/app_name"
+                android:textColor="@color/text"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/txtVersion"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/muted"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Le visuel : rond couleur + barres des fréquences -->
+        <com.svaug.huemusique.VisuView
+            android:id="@+id/visu"
+            android:layout_width="match_parent"
+            android:layout_height="260dp"
+            android:layout_marginTop="12dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStart"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="12dp"
+            android:textSize="18sp" />
+
+        <!-- Tempo tapé -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Tempo" />
+            <TextView
+                android:id="@+id/txtTempo"
+                style="@style/Muted" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTap"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="88dp"
+                android:layout_marginTop="10dp"
+                android:text="TAPE ICI EN RYTHME"
+                android:textSize="18sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSlower"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="− 1 BPM" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFaster"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="+ 1 BPM" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAuto"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="Micro" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Effet -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Effet" />
+            <RadioGroup
+                android:id="@+id/rgMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+            <TextView
+                android:id="@+id/txtModeInfo"
+                style="@style/Muted" />
+        </LinearLayout>
+
+        <!-- Assortiments de couleurs -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Couleurs" />
+            <RadioGroup
+                android:id="@+id/rgPalette"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <!-- Réglages -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Réglages" />
+            <TextView
+                android:id="@+id/txtSens"
+                style="@style/Muted"
+                android:layout_marginTop="8dp" />
+            <SeekBar
+                android:id="@+id/seekSens"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="100" />
+            <TextView
+                android:id="@+id/txtBri"
+                style="@style/Muted"
+                android:layout_marginTop="8dp" />
+            <SeekBar
+                android:id="@+id/seekBri"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="100" />
+            <CheckBox
+                android:id="@+id/chkRestore"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Remettre les lampes comme avant à l'arrêt" />
+        </LinearLayout>
+
+        <!-- Pont Hue -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Pont Hue" />
+            <TextView
+                android:id="@+id/txtBridge"
+                style="@style/Muted" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBridge"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+            <TextView
+                style="@style/Muted"
+                android:text="Appui long : taper l'adresse IP du pont à la main"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Lampes -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/CardTitle" android:text="Lampes" />
+            <TextView
+                android:id="@+id/txtLamps"
+                style="@style/Muted" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLamps"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Choisir les lampes" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/Muted"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="24dp"
+            android:text="Astuce : pose le téléphone près de l'enceinte, écran allumé. L'appli écoute la musique avec le micro : ça marche avec Spotify, la radio, la télé…" />
+    </LinearLayout>
+</ScrollView>

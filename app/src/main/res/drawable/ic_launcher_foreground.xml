@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône : une ampoule avec une note de musique, et des ondes sonores de chaque côté -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- verre de l'ampoule -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M36,48 A18,18 0 1,1 72,48 C72,55 68,59 64,63 L64,68 L44,68 L44,63 C40,59 36,55 36,48 Z" />
+    <!-- culot -->
+    <path android:fillColor="#FFFFFF" android:pathData="M45,71 L63,71 L63,75 L45,75 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M47,77 L61,77 L61,79 A3,3 0 0,1 58,82 L50,82 A3,3 0 0,1 47,79 Z" />
+    <!-- note de musique (double croche) -->
+    <path android:fillColor="#0F7C7B"
+        android:pathData="M49,40 L63,37 L63,54 A4,3.5 0 1,1 61,51 L61,42 L51,44 L51,57 A4,3.5 0 1,1 49,54 Z" />
+    <!-- ondes sonores -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M29,38 Q24,48 29,58 M23,33 Q18,48 23,63" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M79,38 Q84,48 79,58 M85,33 Q90,48 85,63" />
+</vector>
