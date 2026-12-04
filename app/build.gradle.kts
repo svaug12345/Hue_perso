@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")   // l'interface est écrite en Jetpack Compose
 }
 
 android {
@@ -12,8 +13,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 36
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 10
-        versionName = "2.3.2"
+        versionCode = 11
+        versionName = "3.0.0"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour
@@ -35,8 +36,8 @@ android {
     }
 
     buildFeatures {
-        buildConfig = true   // pour afficher la version en haut de l'écran
-        viewBinding = true   // accès direct aux vues du layout (b.btnStart, b.visu…)
+        buildConfig = true   // pour afficher la version dans les réglages
+        compose = true       // interface en Jetpack Compose (écrans décrits en Kotlin, plus de XML)
     }
 
     // Les avertissements de "lint" ne doivent pas bloquer la compilation sur GitHub
@@ -60,13 +61,27 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // Quelques briques de Compose sont encore marquées "expérimentales" (feuilles du bas,
+        // boutons segmentés, appui long…) : on les autorise une fois pour toutes ici.
+        freeCompilerArgs += listOf(
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+            "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
+            "-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi",
+        )
+    }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.google.android.material:material:1.12.0")
+    // Jetpack Compose : la "BOM" fixe des versions compatibles entre elles pour toutes les briques
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-compose:1.9.3")
     // OkHttp : les requêtes web vers le pont Hue (et le service de découverte de Philips)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Bouncy Castle : le chiffrement DTLS du mode fluide (API Entertainment de Hue)

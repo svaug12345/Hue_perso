@@ -95,16 +95,6 @@ object Ai {
         $RULES
     """.trimIndent()))
 
-    /** Couleurs qui collent à l'ambiance d'un morceau. */
-    fun song(key: String, title: String, artist: String): AiResult = parse(ask(key, """
-        Tu pilotes une appli qui synchronise des ampoules Philips Hue avec la musique.
-        Le morceau qui commence : « $title » de $artist.
-        Choisis une palette de couleurs qui évoque ce morceau (son ambiance, sa pochette, son univers)
-        et l'effet le plus adapté à son énergie. Ne touche pas à la luminosité, la sensibilité ni au tempo.
-        Le message cite le titre du morceau.
-        $RULES
-    """.trimIndent()))
-
     /** Lecture du JSON renvoyé par l'IA (on tolère un éventuel texte autour). */
     private fun parse(txt: String): AiResult {
         val start = txt.indexOf('{')

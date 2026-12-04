@@ -205,6 +205,9 @@ object ShowEngine {
         bpm = if (bpm == 0) b.roundToInt() else ((bpm * 3 + b) / 4).roundToInt()
     }
 
+    /** Couleur de chaque lampe en ce moment (vide si rien ne tourne) : sert au visuel de la scène. */
+    fun lampColors(): IntArray = show?.screenColors ?: IntArray(0)
+
     /** Effet suivant (bouton de la notification, mode DJ, enchaînement auto). */
     fun nextMode() {
         val all = Mode.values()

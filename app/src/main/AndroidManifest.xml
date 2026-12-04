@@ -34,18 +34,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Écran DJ (jouer de la lumière avec les doigts) -->
-        <activity
-            android:name=".DjActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
-        <!-- Page Pièces (piloter les lumières à la main) -->
-        <activity
-            android:name=".RoomsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
         <!-- Le service qui fait tourner le spectacle en arrière-plan -->
         <service
             android:name=".ShowService"

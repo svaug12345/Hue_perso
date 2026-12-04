@@ -1,0 +1,740 @@
+package com.svaug.huemusique
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * Une « ambiance » = un effet + un assortiment de couleurs + une plage de luminosité.
+ * C'est le raccourci de l'appli : un seul geste au lieu de trois réglages.
+ * custom = créée par l'utilisateur (appui long pour la supprimer).
+ */
+class Ambiance(
+    val name: String, val mode: Mode, val palette: Palette,
+    /** Numéro de la palette dans Palettes.all, ou -1 si la palette est propre à cette ambiance. */
+    val paletteIdx: Int,
+    val lo: Int, val hi: Int, val custom: Boolean = false,
+)
+
+object Ambiances {
+    private fun a(name: String, mode: Mode, pi: Int, lo: Int, hi: Int) =
+        Ambiance(name, mode, Palettes.all[pi], pi, lo, hi)
+
+    /** Les ambiances fournies : de la plus festive à la plus calme, puis les spéciales. */
+    val builtIn = listOf(
+        a("Fête", Mode.PULSE, 0, 10, 100),
+        a("Club", Mode.PULSE, 10, 0, 100),
+        a("Disco", Mode.RAINBOW, 7, 20, 100),
+        a("Néon", Mode.EXPLOSION, 6, 5, 100),
+        a("Tropical", Mode.RAINBOW, 9, 30, 100),
+        a("Dîner", Mode.AMBIANCE, 3, 25, 60),
+        a("Détente", Mode.AMBIANCE, 4, 15, 50),
+        a("Coin du feu", Mode.AMBIANCE, 2, 15, 55),
+        a("Noël", Mode.RAINBOW, 1, 30, 90),
+    )
+}
+
+/** Ce que le visuel de la scène dessine. Mis à jour ~43 fois par seconde pendant le spectacle. */
+class Live {
+    /** Simple compteur : le visuel le lit, donc se redessine à chaque changement. */
+    var tick by mutableIntStateOf(0)
+        private set
+    var bass = 0f; private set
+    var mid = 0f; private set
+    var treble = 0f; private set
+    var level = 0f; private set
+    /** 1 au battement, puis redescend : sert aux "coups" de lumière à l'écran. */
+    var flash = 0f; private set
+    /** Couleur de chaque lampe. */
+    var colors = IntArray(0); private set
+
+    fun update(f: AudioFrame, c: IntArray) {
+        bass = bass * 0.5f + f.bass * 0.5f
+        mid = mid * 0.5f + f.mid * 0.5f
+        treble = treble * 0.5f + f.treble * 0.5f
+        level = level * 0.6f + f.level * 0.4f
+        flash = if (f.beat) 1f else flash * 0.85f
+        colors = c
+        tick++
+    }
+
+    fun reset() {
+        bass = 0f; mid = 0f; treble = 0f; level = 0f; flash = 0f; colors = IntArray(0)
+        tick++
+    }
+}
+
+/** Les étapes de la connexion au pont (écran d'accueil). */
+enum class PairStep { IDLE, START, SEARCHING, CHOOSE, WAITING, MANUAL }
+
+data class PairUi(
+    val step: PairStep = PairStep.IDLE,
+    val ip: String = "",
+    val ips: List<String> = emptyList(),
+    /** Secondes restantes pour appuyer sur le bouton du pont. */
+    val left: Int = 30,
+    val error: String? = null,
+)
+
+/** Petit message affiché en bas de l'écran (l'id sert à réafficher deux fois le même texte). */
+data class Msg(val text: String, val id: Long = System.nanoTime())
+
+/**
+ * L'état de l'appli, en un seul endroit : ce que les écrans affichent, et ce qu'ils peuvent demander.
+ *
+ * Chaque valeur déclarée avec « by mutableStateOf » est "observable" : dès qu'elle change,
+ * Compose redessine tout seul les morceaux d'écran qui s'en servent. Les écrans ne modifient
+ * jamais ces valeurs directement : ils appellent une fonction d'ici (chooseMode, pickPalette…),
+ * qui met à jour l'affichage, les préférences enregistrées ET le moteur du spectacle.
+ */
+class Model private constructor(private val app: Context) {
+
+    companion object {
+        @Volatile private var inst: Model? = null
+        /** Un seul Model pour toute l'appli (il survit aux rotations et aux retours dans l'appli). */
+        fun get(ctx: Context): Model = inst ?: synchronized(this) {
+            inst ?: Model(ctx.applicationContext).also { inst = it }
+        }
+    }
+
+    val prefs: SharedPreferences = app.getSharedPreferences("hue", Context.MODE_PRIVATE)
+    /** Un fil pour le réseau (le pont répond en quelques dizaines de ms, mais jamais sur le fil de l'écran). */
+    private val io = Executors.newSingleThreadExecutor()
+    private val ui = Handler(Looper.getMainLooper())
+    val tempo get() = ShowEngine.tempo
+    val live = Live()
+
+    // ------------------------------------------------------------------ état affiché
+
+    var bridge by mutableStateOf<HueBridge?>(null); private set
+    var pair by mutableStateOf(PairUi()); private set
+
+    var playing by mutableStateOf(false); private set
+    var fluid by mutableStateOf(false); private set
+    /** Tempo affiché (0 = inconnu) ; tapped = il a été tapé à la main. */
+    var bpm by mutableIntStateOf(0); private set
+    var tapped by mutableStateOf(false); private set
+
+    var mode by mutableStateOf(Mode.PULSE); private set
+    /** Numéro de la palette choisie, -1 = la palette "à part" (inventée par l'IA ou venue d'une ambiance). */
+    var paletteIdx by mutableIntStateOf(0); private set
+    var extraPalette by mutableStateOf<Palette?>(null); private set
+    var lo by mutableIntStateOf(0); private set          // luminosité min, en %
+    var hi by mutableIntStateOf(100); private set        // luminosité max, en %
+    var sens by mutableIntStateOf(50); private set       // sensibilité aux battements, en %
+    var delay by mutableIntStateOf(0); private set       // retard des lumières, en centièmes de seconde
+    var tempoMul by mutableIntStateOf(0); private set    // -1 = ½, 0 = normal, 1 = ×2
+    var autoChain by mutableStateOf(false); private set
+    var restore by mutableStateOf(true); private set
+    var phoneSound by mutableStateOf(false); private set
+
+    var lampIds by mutableStateOf<Set<String>>(emptySet()); private set
+    var lampsLabel by mutableStateOf<String?>(null); private set
+    var stream by mutableStateOf(false); private set
+    var areaId by mutableStateOf<String?>(null); private set
+    var areaName by mutableStateOf<String?>(null); private set
+    var hasClientKey by mutableStateOf(false); private set
+
+    var myAmbiances by mutableStateOf<List<Ambiance>>(emptyList()); private set
+
+    /** Lampes, pièces et zones lues sur le pont (null = pas encore lues). */
+    var lamps by mutableStateOf<List<Lamp>?>(null); private set
+    var rooms by mutableStateOf<List<Room>>(emptyList()); private set
+    var areas by mutableStateOf<List<EntArea>?>(null); private set
+    var loadError by mutableStateOf<String?>(null); private set
+    /** État allumé / luminosité affiché sur la page Maison (clé = "g12" pour une pièce, "l7" pour une lampe). */
+    val on = mutableStateMapOf<String, Boolean>()
+    val bri = mutableStateMapOf<String, Int>()
+
+    var aiBusy by mutableStateOf(false); private set
+    var aiMessage by mutableStateOf<String?>(null); private set
+    var hasKey by mutableStateOf(false); private set
+
+    var message by mutableStateOf<Msg?>(null); private set
+    // Feuilles et pages ouvertes
+    var showLamps by mutableStateOf(false)
+    var showAi by mutableStateOf(false)
+    var showSettings by mutableStateOf(false)
+
+    init {
+        val ip = prefs.getString("ip", null)
+        val user = prefs.getString("user", null)
+        if (ip != null && user != null) bridge = HueBridge(ip, user)
+        hasClientKey = prefs.getString("clientkey", null) != null
+
+        mode = Mode.values().firstOrNull { it.name == prefs.getString("mode", null) } ?: Mode.PULSE
+        extraPalette = Ai.loadPalette(app)
+        paletteIdx = prefs.getInt("palette", 0).let { if (it == -1 && extraPalette == null) 0 else it }
+        lo = prefs.getInt("min", 0)
+        hi = prefs.getInt("bri", 100)
+        sens = prefs.getInt("sens", 50)
+        delay = prefs.getInt("delay", 0)
+        tempoMul = prefs.getInt("tempoMul", 0)
+        autoChain = prefs.getBoolean("auto", false)
+        restore = prefs.getBoolean("restore", true)
+        phoneSound = prefs.getBoolean("phoneSound", false) && android.os.Build.VERSION.SDK_INT >= 29
+        lampIds = prefs.getStringSet("lamps", emptySet())?.toSet() ?: emptySet()
+        lampsLabel = prefs.getString("lampsLabel", null)
+        stream = prefs.getBoolean("stream", false)
+        areaId = prefs.getString("areaId", null)
+        areaName = prefs.getString("areaName", null)
+        hasKey = Ai.key(app).isNotBlank()
+        myAmbiances = loadAmbiances()
+        pushToEngine()
+        syncFromEngine()
+    }
+
+    fun say(text: String) { message = Msg(text) }
+
+    /** La palette en cours. */
+    fun palette(): Palette =
+        if (paletteIdx == -1) extraPalette ?: Palettes.all[0] else Palettes.all.getOrElse(paletteIdx) { Palettes.all[0] }
+
+    /** Mode fluide utilisable = activé + zone choisie + clé de streaming obtenue à l'association. */
+    fun streamReady() = stream && areaId != null && hasClientKey
+
+    /** Texte du bandeau « qui danse ? » en haut de la scène. */
+    fun targetLabel(): String = when {
+        streamReady() -> "Zone « ${areaName ?: "?"} » · fluide"
+        lampIds.isEmpty() -> "Choisir les lampes"
+        else -> lampsLabel ?: "${lampIds.size} lampe(s)"
+    }
+
+    private fun pctToBri(p: Int) = 1 + p * 253 / 100
+
+    /** Recopie les réglages dans le moteur (qui les applique en direct si le spectacle tourne). */
+    private fun pushToEngine() {
+        if (!ShowEngine.playing) ShowEngine.mode = mode
+        ShowEngine.palette = palette()
+        ShowEngine.sensitivity = sens / 100f
+        ShowEngine.minBri = pctToBri(lo)
+        ShowEngine.maxBri = pctToBri(hi)
+        ShowEngine.delayMs = delay * 10
+        ShowEngine.tempoMul = tempoMul
+        ShowEngine.autoChain = autoChain
+        ShowEngine.restore = restore
+    }
+
+    /** Le moteur a pu changer tout seul (enchaînement auto, bouton de la notification, arrêt…). */
+    private fun syncFromEngine() {
+        playing = ShowEngine.playing
+        fluid = ShowEngine.fluid
+        if (ShowEngine.playing) mode = ShowEngine.mode
+        if (!playing) {
+            live.reset()
+            bpm = 0
+            // Le tempo tapé à la main ne vaut que pour le morceau en cours
+            tempo.clear()
+            tapped = false
+        }
+    }
+
+    // ------------------------------------------------------------------ lien avec le moteur
+
+    /** L'écran devient visible : on s'abonne au moteur pour dessiner. */
+    fun attach() {
+        ShowEngine.onFrame = { f, _, b ->
+            val colors = ShowEngine.lampColors()
+            ui.post {
+                live.update(f, colors)
+                if (b != bpm) bpm = b
+            }
+        }
+        ShowEngine.onState = { ui.post { syncFromEngine() } }
+        ShowEngine.onError = { m -> ui.post { say(m) } }
+        ShowEngine.onAi = null
+        syncFromEngine()
+    }
+
+    /** L'écran n'est plus visible : inutile de dessiner (le spectacle, lui, continue). */
+    fun detach() {
+        ShowEngine.onFrame = null
+        ShowEngine.onState = null
+        ShowEngine.onError = null
+        // En quittant l'appli, on relâche les commandes du mode DJ : la musique reprend la main
+        Dj.reset()
+    }
+
+    // ------------------------------------------------------------------ réglages du spectacle
+
+    fun chooseMode(m: Mode) {
+        mode = m
+        prefs.edit().putString("mode", m.name).apply()
+        ShowEngine.mode = m
+    }
+
+    fun chooseAuto(b: Boolean) {
+        autoChain = b
+        prefs.edit().putBoolean("auto", b).apply()
+        ShowEngine.autoChain = b
+    }
+
+    /** Choisir une palette : appliquée tout de suite pendant le spectacle, sinon aperçu 3 s sur les lampes. */
+    fun pickPalette(i: Int, preview: Boolean = true) {
+        paletteIdx = i
+        prefs.edit().putInt("palette", i).apply()
+        val p = palette()
+        ShowEngine.palette = p
+        if (preview) previewPalette(p)
+    }
+
+    /** save = false pendant qu'on fait glisser la barre (on n'écrit les préférences qu'au relâchement). */
+    fun setBrightness(a: Int, b: Int, save: Boolean) {
+        lo = minOf(a, b).coerceIn(0, 100)
+        hi = maxOf(a, b).coerceIn(0, 100)
+        ShowEngine.minBri = pctToBri(lo)
+        ShowEngine.maxBri = pctToBri(hi)
+        if (save) prefs.edit().putInt("min", lo).putInt("bri", hi).apply()
+    }
+
+    fun setSensitivity(v: Int, save: Boolean) {
+        sens = v.coerceIn(0, 100)
+        ShowEngine.sensitivity = sens / 100f
+        if (save) prefs.edit().putInt("sens", sens).apply()
+    }
+
+    fun setLightDelay(v: Int, save: Boolean) {
+        delay = v.coerceIn(0, 50)
+        ShowEngine.delayMs = delay * 10
+        if (save) prefs.edit().putInt("delay", delay).apply()
+    }
+
+    fun chooseTempoMul(m: Int) {
+        tempoMul = m
+        prefs.edit().putInt("tempoMul", m).apply()
+        ShowEngine.tempoMul = m
+    }
+
+    fun chooseRestore(b: Boolean) {
+        restore = b
+        prefs.edit().putBoolean("restore", b).apply()
+        ShowEngine.restore = b
+    }
+
+    fun choosePhoneSound(b: Boolean) {
+        phoneSound = b
+        prefs.edit().putBoolean("phoneSound", b).apply()
+        if (playing) say("Pris en compte au prochain lancement.")
+    }
+
+    // ------------------------------------------------------------------ tempo tapé
+
+    /** Une tape sur la scène. Dès la 2e tape en rythme, c'est ce tempo qui commande les lampes. */
+    fun tap() {
+        tempo.tap()
+        if (tempo.periodMs > 0) { tapped = true; bpm = tempo.bpm }
+    }
+
+    fun nudge(d: Int) {
+        if (tempo.periodMs <= 0) return
+        tempo.nudge(d)
+        bpm = tempo.bpm
+    }
+
+    /** Retour à la détection automatique. */
+    fun clearTempo() {
+        tempo.clear()
+        tapped = false
+    }
+
+    // ------------------------------------------------------------------ ambiances
+
+    fun allAmbiances(): List<Ambiance> = myAmbiances + Ambiances.builtIn
+
+    private fun same(a: Palette, b: Palette) = a.hues.contentEquals(b.hues) && a.sats.contentEquals(b.sats)
+
+    /** L'ambiance correspond-elle exactement aux réglages en cours ? (pour la mettre en évidence) */
+    fun isActive(a: Ambiance) = !autoChain && a.mode == mode && a.lo == lo && a.hi == hi && same(a.palette, palette())
+
+    fun applyAmbiance(a: Ambiance) {
+        chooseAuto(false)
+        chooseMode(a.mode)
+        setBrightness(a.lo, a.hi, save = true)
+        if (a.paletteIdx >= 0) {
+            pickPalette(a.paletteIdx)
+        } else {
+            // Palette propre à l'ambiance : elle prend la place de la palette "à part"
+            Ai.savePalette(app, a.palette)
+            extraPalette = a.palette
+            pickPalette(-1)
+        }
+    }
+
+    /** Enregistre les réglages en cours comme une ambiance à soi. */
+    fun saveAmbiance(name: String) {
+        val n = name.trim().ifEmpty { "Mon ambiance" }
+        val a = Ambiance(n, mode, palette(), paletteIdx, lo, hi, custom = true)
+        myAmbiances = listOf(a) + myAmbiances.filter { it.name != n }
+        storeAmbiances()
+        say("Ambiance « $n » enregistrée.")
+    }
+
+    fun deleteAmbiance(a: Ambiance) {
+        myAmbiances = myAmbiances.filter { it !== a }
+        storeAmbiances()
+    }
+
+    private fun storeAmbiances() {
+        val arr = JSONArray()
+        for (a in myAmbiances) arr.put(
+            JSONObject().put("name", a.name).put("mode", a.mode.name).put("pi", a.paletteIdx)
+                .put("pname", a.palette.name)
+                .put("hues", JSONArray(a.palette.hues.toList())).put("sats", JSONArray(a.palette.sats.toList()))
+                .put("lo", a.lo).put("hi", a.hi)
+        )
+        prefs.edit().putString("ambiances", arr.toString()).apply()
+    }
+
+    private fun loadAmbiances(): List<Ambiance> = runCatching {
+        val arr = JSONArray(prefs.getString("ambiances", "[]"))
+        (0 until arr.length()).mapNotNull { i ->
+            val j = arr.getJSONObject(i)
+            val h = j.getJSONArray("hues")
+            val s = j.getJSONArray("sats")
+            val m = Mode.values().firstOrNull { it.name == j.optString("mode") } ?: return@mapNotNull null
+            val pi = j.optInt("pi", -1)
+            // Palette de la liste si son numéro existe toujours, sinon celle recopiée dans l'ambiance
+            val p = Palettes.all.getOrNull(pi) ?: Palette(
+                j.optString("pname", j.getString("name")),
+                IntArray(h.length()) { h.getInt(it) }, IntArray(s.length()) { s.getInt(it) },
+            )
+            Ambiance(j.getString("name"), m, p, if (pi in Palettes.all.indices) pi else -1,
+                j.optInt("lo", 0), j.optInt("hi", 100), custom = true)
+        }
+    }.getOrDefault(emptyList())
+
+    // ------------------------------------------------------------------ aperçu d'une palette sur les lampes
+
+    @Volatile private var previewSaved: Map<String, JSONObject>? = null
+    @Volatile private var previewUntil = 0L
+
+    private fun sortedIds() = lampIds.sortedBy { it.toIntOrNull() ?: 0 }
+
+    /**
+     * Hors spectacle, choisir des couleurs allume les lampes choisies avec ces couleurs
+     * (une par lampe) pendant 3 s, puis elles reviennent comme avant.
+     */
+    private fun previewPalette(p: Palette) {
+        if (ShowEngine.playing) return
+        val br = bridge ?: return
+        val ids = sortedIds()
+        if (ids.isEmpty()) return
+        previewUntil = System.currentTimeMillis() + 3000
+        io.execute {
+            // On ne photographie l'état d'origine qu'au premier aperçu (pas l'aperçu précédent !)
+            if (previewSaved == null) previewSaved = try { br.snapshot(ids) } catch (e: Exception) { emptyMap() }
+            ids.forEachIndexed { i, id ->
+                val k = i % p.hues.size
+                val st = JSONObject().put("on", true)
+                    .put("hue", p.hues[k] * 65535 / 360).put("sat", p.sats[k])
+                    .put("bri", 200).put("transitiontime", 2)
+                try { br.setState(id, st) } catch (e: Exception) { }
+            }
+            ui.postDelayed({ endPreview() }, 3100)
+        }
+    }
+
+    /** Fin de l'aperçu : on remet les lampes comme avant (sauf si un autre aperçu a prolongé). */
+    private fun endPreview() {
+        if (System.currentTimeMillis() < previewUntil) return
+        val saved = previewSaved ?: return
+        val br = bridge ?: return
+        previewSaved = null
+        if (ShowEngine.playing) return
+        io.execute { for ((id, st) in saved) try { br.restore(id, st) } catch (e: Exception) { } }
+    }
+
+    // ------------------------------------------------------------------ lancer / arrêter
+
+    /** Dernière étape du lancement (les autorisations Android ont été obtenues par MainActivity). */
+    fun launchEngine(ctx: Context, withPhoneSound: Boolean) {
+        val br = bridge ?: return
+        pushToEngine()
+        // Un aperçu de palette est en cours : on donne au moteur l'état d'ORIGINE des lampes
+        val known = previewSaved
+        previewSaved = null
+        val st = streamReady()
+        ShowEngine.start(
+            ctx, br, sortedIds(), withPhoneSound, known,
+            areaId = if (st) areaId else null,
+            clientKey = if (st) prefs.getString("clientkey", null) else null,
+        )
+        syncFromEngine()
+    }
+
+    fun stop(ctx: Context) {
+        ShowEngine.stop(ctx)
+        syncFromEngine()
+    }
+
+    /**
+     * « Crème » : arrête le spectacle et passe les lampes en blanc chaud tamisé.
+     * Hors spectacle, ça marche aussi : les lampes choisies passent directement en crème.
+     */
+    fun cream(ctx: Context) {
+        if (ShowEngine.playing) {
+            ShowEngine.stop(ctx, cream = true)
+            syncFromEngine()
+            return
+        }
+        val br = bridge ?: return
+        val ids = lampIds.toList()
+        if (ids.isEmpty()) return say("Choisis d'abord des lampes.")
+        previewSaved = null   // pas de retour en arrière d'un aperçu de palette
+        io.execute { for (id in ids) try { br.cream(id) } catch (e: Exception) { } }
+        say("Lumière crème tamisée.")
+    }
+
+    // ------------------------------------------------------------------ pont Hue
+
+    @Volatile private var pairingCancelled = false
+
+    /** Ouvre l'écran de connexion (premier lancement, ou « Changer de pont » dans les réglages). */
+    fun openPairing() { pair = PairUi(PairStep.START) }
+
+    fun closePairing() {
+        pairingCancelled = true
+        pair = PairUi(if (bridge == null) PairStep.START else PairStep.IDLE)
+    }
+
+    fun askManualIp() { pair = PairUi(PairStep.MANUAL, ip = prefs.getString("ip", "") ?: "") }
+
+    /** Cherche le pont sur le Wi-Fi de la maison (annuaire de Philips). */
+    fun searchBridge() {
+        pair = PairUi(PairStep.SEARCHING)
+        io.execute {
+            val ips = try { HueBridge.discover() } catch (e: Exception) { emptyList() }
+            ui.post {
+                if (pair.step != PairStep.SEARCHING) return@post   // annulé entre-temps
+                when (ips.size) {
+                    0 -> pair = PairUi(PairStep.MANUAL, error = "Pont introuvable automatiquement. Vérifie que le téléphone est sur le Wi-Fi de la maison, ou tape l'adresse du pont.")
+                    1 -> pairWith(ips[0])
+                    else -> pair = PairUi(PairStep.CHOOSE, ips = ips)
+                }
+            }
+        }
+    }
+
+    /** Association : on redemande au pont chaque seconde, pendant 30 s, le temps d'appuyer sur son bouton. */
+    fun pairWith(ip: String) {
+        pairingCancelled = false
+        pair = PairUi(PairStep.WAITING, ip = ip, left = 30)
+        io.execute {
+            val br = HueBridge(ip, null)
+            var user: String? = null
+            var key: String? = null
+            var err: String? = null
+            var errors = 0
+            for (i in 0 until 30) {
+                if (pairingCancelled) break
+                try {
+                    val res = br.tryPair()
+                    if (res != null) { user = res.first; key = res.second }
+                } catch (e: Exception) {
+                    err = e.message
+                    errors++
+                    if (errors >= 3) break   // le pont ne répond pas : inutile d'insister
+                }
+                if (user != null) break
+                val left = 29 - i
+                ui.post { if (pair.step == PairStep.WAITING) pair = pair.copy(left = left) }
+                Thread.sleep(1000)
+            }
+            val u = user
+            val k = key
+            val failed = errors >= 3
+            val error = err
+            ui.post {
+                if (u != null) {
+                    br.user = u
+                    bridge = br
+                    hasClientKey = k != null
+                    prefs.edit().putString("ip", ip).putString("user", u).putString("clientkey", k).apply()
+                    pair = PairUi()
+                    lamps = null
+                    areas = null
+                    say("Pont connecté !")
+                    // Première fois : on enchaîne sur le choix des lampes
+                    if (lampIds.isEmpty()) showLamps = true
+                } else if (!pairingCancelled) {
+                    pair = PairUi(PairStep.MANUAL, ip = ip,
+                        error = if (failed) "Pont injoignable ($ip) : ${error ?: "pas de réponse"}"
+                                else "Le bouton du pont n'a pas été appuyé à temps. Réessaie.")
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ lampes, pièces, zones
+
+    /** Lit les lampes et les pièces sur le pont (pour le choix des lampes et la page Maison). */
+    fun loadLights() {
+        val br = bridge ?: return
+        io.execute {
+            try {
+                val l = br.lamps()
+                val r = br.rooms()
+                ui.post {
+                    lamps = l
+                    rooms = r
+                    loadError = null
+                    for (x in l) { on["l${x.id}"] = x.on; bri["l${x.id}"] = x.bri }
+                    for (x in r) { on["g${x.id}"] = x.anyOn; bri["g${x.id}"] = x.bri }
+                }
+            } catch (e: Exception) {
+                ui.post { loadError = "Impossible de lire les lampes : ${e.message ?: "le pont ne répond pas"}" }
+            }
+        }
+    }
+
+    /** Les pièces avec leurs lampes, plus « Autres lampes » pour celles qui ne sont dans aucune pièce. */
+    fun groups(): List<Pair<Room, List<Lamp>>> {
+        val all = lamps ?: return emptyList()
+        val byId = all.associateBy { it.id }
+        val placed = rooms.flatMap { it.lights }.toSet()
+        val out = rooms.map { r -> r to r.lights.mapNotNull { byId[it] } }.filter { it.second.isNotEmpty() }.toMutableList()
+        val orphans = all.filter { it.id !in placed }
+        if (orphans.isNotEmpty()) out.add(Room("", "Autres lampes", orphans.map { it.id }) to orphans)
+        return out
+    }
+
+    /** Coche / décoche des lampes qui dansent ; celles qu'on vient de cocher s'allument brièvement. */
+    fun selectLamps(changed: List<Lamp>, checked: Boolean) {
+        val ids = changed.map { it.id }.toSet()
+        val next = if (checked) lampIds + ids else lampIds - ids
+        // Résumé affiché en haut de la scène : pièces complètes + nombre de lampes
+        val full = groups().filter { (_, m) -> m.isNotEmpty() && m.all { it.id in next } }.map { it.first.name }
+        val count = if (next.size > 1) "${next.size} lampes" else "${next.size} lampe"
+        val label = if (full.isEmpty() || full.size > 2) count else "${full.joinToString(", ")} · $count"
+        lampIds = next
+        lampsLabel = label
+        prefs.edit().putStringSet("lamps", HashSet(next)).putString("lampsLabel", label).apply()
+        val br = bridge ?: return
+        if (checked && !ShowEngine.playing) io.execute { try { br.flash(changed) } catch (e: Exception) { } }
+    }
+
+    fun chooseStream(b: Boolean) {
+        stream = b
+        prefs.edit().putBoolean("stream", b).apply()
+        if (b && areas == null) loadAreas()
+    }
+
+    fun loadAreas() {
+        val br = bridge ?: return
+        io.execute {
+            try {
+                val a = br.entertainmentAreas()
+                ui.post { areas = a }
+            } catch (e: Exception) {
+                ui.post { areas = emptyList(); say("Impossible de lire les zones : ${e.message ?: "erreur"}") }
+            }
+        }
+    }
+
+    fun chooseArea(a: EntArea) {
+        areaId = a.id
+        areaName = a.name
+        prefs.edit().putString("areaId", a.id).putString("areaName", a.name).apply()
+    }
+
+    // ------------------------------------------------------------------ page Maison (lumières à la main)
+
+    private val lastSend = HashMap<String, Long>()
+
+    /**
+     * Envoie un ordre à une pièce ("g") ou une lampe ("l").
+     * Pendant qu'on fait glisser une barre, on n'envoie qu'un ordre toutes les 150 ms
+     * (le pont sature au-delà de ~10 ordres par seconde) ; force = true pour l'ordre final.
+     */
+    fun send(kind: String, id: String, action: JSONObject, force: Boolean = true) {
+        val br = bridge ?: return
+        val key = kind + id
+        val now = System.currentTimeMillis()
+        if (!force && now - (lastSend[key] ?: 0L) < 150) return
+        lastSend[key] = now
+        io.execute {
+            try { if (kind == "l") br.setState(id, action) else br.setGroup(id, action) } catch (e: Exception) { }
+        }
+    }
+
+    fun switch(kind: String, id: String, value: Boolean, members: List<Lamp> = emptyList()) {
+        on[kind + id] = value
+        for (m in members) on["l${m.id}"] = value
+        send(kind, id, JSONObject().put("on", value))
+    }
+
+    fun dim(kind: String, id: String, value: Int, done: Boolean, members: List<Lamp> = emptyList()) {
+        val v = value.coerceIn(1, 254)
+        bri[kind + id] = v
+        on[kind + id] = true
+        for (m in members) { on["l${m.id}"] = true; bri["l${m.id}"] = v }
+        send(kind, id, JSONObject().put("on", true).put("bri", v), force = done)
+    }
+
+    /** Pastille de couleur ou de blanc. */
+    fun tint(kind: String, id: String, action: JSONObject, members: List<Lamp> = emptyList()) {
+        on[kind + id] = true
+        for (m in members) on["l${m.id}"] = true
+        send(kind, id, JSONObject(action.toString()).put("on", true).put("transitiontime", 4))
+    }
+
+    /** "0" = le groupe de toutes les lampes de la maison. */
+    fun allOff() {
+        for (k in on.keys.toList()) on[k] = false
+        send("g", "0", JSONObject().put("on", false))
+    }
+
+    fun allCream() {
+        for (k in on.keys.toList()) on[k] = true
+        for (k in bri.keys.toList()) bri[k] = 76
+        send("g", "0", JSONObject().put("on", true).put("ct", 400).put("bri", 76).put("transitiontime", 10))
+    }
+
+    // ------------------------------------------------------------------ IA (discrète)
+
+    fun saveKey(k: String) {
+        prefs.edit().putString("claudeKey", k.trim()).apply()
+        hasKey = k.isNotBlank()
+    }
+
+    fun clearAiMessage() { aiMessage = null }
+
+    /** Envoie la demande (« soirée tropicale », « plus calme »…) à Claude et applique sa réponse. */
+    fun runAi(text: String) {
+        val key = Ai.key(app)
+        if (key.isBlank() || text.isBlank()) return
+        aiBusy = true
+        aiMessage = null
+        val state = "effet ${mode.name}, palette « ${palette().name} », luminosité $lo-$hi %, " +
+            "sensibilité $sens %, tempo " + when (tempoMul) { -1 -> "half"; 1 -> "double"; else -> "normal" }
+        Thread {
+            try {
+                val r = Ai.request(key, text, state)
+                ui.post {
+                    Ai.apply(app, r)
+                    // L'IA a écrit dans les préférences et dans le moteur : on relit pour l'affichage
+                    r.palette?.let { extraPalette = it; paletteIdx = -1 }
+                    if (r.mode != null && !autoChain) mode = r.mode
+                    lo = prefs.getInt("min", lo)
+                    hi = prefs.getInt("bri", hi)
+                    sens = prefs.getInt("sens", sens)
+                    tempoMul = prefs.getInt("tempoMul", tempoMul)
+                    aiBusy = false
+                    aiMessage = r.message
+                    r.palette?.let { previewPalette(it) }
+                }
+            } catch (e: Exception) {
+                ui.post { aiBusy = false; aiMessage = e.message ?: "L'IA n'a pas répondu." }
+            }
+        }.start()
+    }
+}

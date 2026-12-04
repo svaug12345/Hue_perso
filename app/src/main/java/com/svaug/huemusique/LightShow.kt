@@ -7,16 +7,16 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Les effets proposés. */
-enum class Mode(val label: String, val info: String) {
-    PULSE("Pulsation",
+enum class Mode(val label: String, val short: String, val info: String) {
+    PULSE("Pulsation", "Change de couleur et flashe à chaque battement.",
         "À chaque battement, les lampes changent de couleur et flashent. Entre deux, elles suivent le volume."),
-    RAINBOW("Arc-en-ciel",
+    RAINBOW("Arc-en-ciel", "Les couleurs défilent en fondu, plus vite quand ça monte.",
         "Les couleurs de la palette défilent en fondu, plus vite quand la musique est forte ; les battements font des sauts. (Avec la palette Fête = tout l'arc-en-ciel.)"),
-    AMBIANCE("Ambiance douce",
+    AMBIANCE("Douce", "Transitions lentes et douces, idéal pour un dîner.",
         "Transitions lentes : les basses donnent les premières couleurs de la palette, les aigus les dernières. Idéal pour un dîner."),
-    STROBE("Stroboscope",
+    STROBE("Strobo", "Flashs blancs calés sur le tempo. À éviter si quelqu'un est sensible aux flashs.",
         "Flashs blancs plein pot calés sur le tempo (4 flashs par temps en mode fluide), noir entre deux. ⚠️ À éviter avec des personnes sensibles aux flashs."),
-    EXPLOSION("Explosion",
+    EXPLOSION("Explosion", "Calme et tamisé… puis tout part d'un coup au drop.",
         "Lumière calme et tamisée… puis quand la musique part d'un coup (le « drop »), tout s'allume en grand et les couleurs s'emballent pendant quelques secondes."),
 }
 
@@ -121,6 +121,8 @@ class LightShow(
     @Volatile var maxBri = 254
     /** Couleur affichée à l'écran (celle de la 1re lampe). */
     @Volatile var screenColor: Int = Color.parseColor("#3CC2B8")
+    /** Couleur de chaque lampe (12 au plus), pour dessiner la scène à l'écran. Noir = lampe éteinte. */
+    @Volatile var screenColors: IntArray = IntArray(0)
 
     companion object { const val REQ_PER_SEC = 10 }
 
@@ -274,6 +276,15 @@ class LightShow(
             screenColor = Color.HSVToColor(
                 floatArrayOf(t0.hue * 360f / 65535f, t0.sat / 254f, 0.35f + 0.65f * t0.bri / 254f)
             )
+            // Une couleur par lampe : la luminosité de la lampe devient la "valeur" de la couleur
+            val out = IntArray(minOf(n, 12))
+            for (i in out.indices) {
+                val t = targets[i]
+                out[i] = if (t.off) Color.BLACK else Color.HSVToColor(
+                    floatArrayOf(t.hue * 360f / 65535f, t.sat / 254f, 0.15f + 0.85f * t.bri / 254f)
+                )
+            }
+            screenColors = out
         }
     }
 

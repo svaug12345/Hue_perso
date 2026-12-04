@@ -6,7 +6,8 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    # main = version publiée ; refonte = branche de travail (compilée pour vérifier, jamais publiée)
+    branches: [main, refonte]
     # Pas de nouvelle version quand on ne touche qu'à la fiche Play Store
     paths-ignore:
       - "play-store/**"
@@ -57,6 +58,7 @@ jobs:
             HueMusique-*.aab
 
       - name: Publier la release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
@@ -72,7 +74,7 @@ jobs:
       # du dépôt (Settings → Secrets and variables → Actions → PLAY_SERVICE_ACCOUNT_JSON).
       # Sans ce secret, cette étape est simplement sautée.
       - name: Envoyer sur Google Play
-        if: env.PLAY_JSON != ''
+        if: env.PLAY_JSON != '' && github.ref == 'refs/heads/main'
         env:
           PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         uses: r0adkll/upload-google-play@v1
