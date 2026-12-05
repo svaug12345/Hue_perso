@@ -7,6 +7,12 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.10.0 — tablette
+- **Orientation** : portrait verrouillé sur téléphone seulement (`MainActivity.onCreate`, petit côté < 600 dp) ; sur tablette l'appli tourne librement (verrou retiré du manifeste).
+- **Largeur** : les écrans Musique, Maison, Programmes, pièce, réglages, matériel et accueil sont limités à 720 dp et centrés (`Centered` dans `MainActivity.kt`).
+- **DJ en deux colonnes** dès 840 dp de large (tablette en paysage) : pad à gauche (`DjPad`), clavier dessiné jouable au doigt à droite (`KeyboardPanel`), visibles ensemble.
+- Non testé sur tablette (Samsung SM-X510 de l'utilisateur) : seulement compilé.
+
 ## Nouveautés v3.9.0 — réactivité et synchronisation
 Retour du 5 déc. : latence, Entrée pas simultanée, strobo lent, solo qui s'éteint lampe par lampe. Cause principale : en **mode classique**, le moteur envoyait une lampe à la fois (10 ordres/s), donc 8 lampes = presque 1 s pour toutes les changer.
 - **Ordres de groupe en mode classique** : au lancement, l'appli crée/actualise un groupe technique du pont « Hue Musique danse » (`HueBridge.danceGroup`, type LightGroup, invisible dans l'appli Philips Hue). Quand toutes les lampes doivent faire la même chose en urgence (flash, noir, strobo, impact, flash de couleur), `LightShow.sendLoop` envoie UN ordre au groupe : toutes réagissent ensemble.

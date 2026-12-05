@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -93,6 +95,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Sur un téléphone, l'appli reste en portrait. Sur une tablette (petit côté ≥ 600 dp), elle suit la tablette :
+        // portrait ou paysage, et l'onglet DJ profite de la largeur (pad et clavier côte à côte).
+        if (resources.configuration.smallestScreenWidthDp < 600) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         model = Model.get(this)
         setContent { HueTheme { App(model, this) } }
     }
@@ -175,26 +182,26 @@ fun App(model: Model, act: MainActivity) {
             // Pas encore de pont (ou « Changer de pont ») : l'accueil prend tout l'écran
             model.bridge == null || model.pair.step != PairStep.IDLE -> {
                 BackHandler(enabled = model.bridge != null) { model.closePairing() }
-                Onboarding(model)
+                Centered { Onboarding(model) }
             }
             // Une pièce ouverte en grand (onglet Maison) ; le retour d'Android revient à la liste
             model.openRoomId != null -> {
                 BackHandler { model.openRoomId = null }
-                RoomScreen(model)
+                Centered { RoomScreen(model) }
             }
             // L'éditeur d'automatisme prend tout l'écran ; le retour d'Android le referme sans enregistrer
             model.editingAuto != null -> {
                 BackHandler { model.editingAuto = null }
-                AutoEditor(model)
+                Centered { AutoEditor(model) }
             }
             // L'écran « Matériel » s'ouvre depuis les réglages : retour = revenir aux réglages
             model.showDevices -> {
                 BackHandler { model.showDevices = false }
-                DevicesScreen(model)
+                Centered { DevicesScreen(model) }
             }
             model.showSettings -> {
                 BackHandler { model.showSettings = false }
-                SettingsScreen(model)
+                Centered { SettingsScreen(model) }
             }
             else -> {
                 // Le bouton retour d'Android ramène d'abord à l'onglet Musique
@@ -205,10 +212,10 @@ fun App(model: Model, act: MainActivity) {
                 ) { pad ->
                     Box(Modifier.fillMaxSize().padding(pad)) {
                         when (tab) {
-                            0 -> MusicScreen(model, act)
-                            1 -> DjScreen(model, act)
-                            2 -> HomeScreen(model)
-                            else -> AutoScreen(model)
+                            0 -> Centered { MusicScreen(model, act) }
+                            1 -> DjScreen(model, act)          // le DJ gère lui-même les grands écrans (deux colonnes)
+                            2 -> Centered { HomeScreen(model) }
+                            else -> Centered { AutoScreen(model) }
                         }
                     }
                 }
@@ -225,6 +232,17 @@ fun App(model: Model, act: MainActivity) {
         ) { data ->
             Snackbar(data, containerColor = SV.Raised, contentColor = SV.Ink, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
         }
+    }
+}
+
+/**
+ * Grands écrans (tablette) : un écran pensé pour un téléphone devient illisible s'il s'étire sur 30 cm de large.
+ * On limite donc sa largeur à 720 dp et on le centre ; sur un téléphone, ça ne change rien.
+ */
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 720.dp).fillMaxHeight()) { content() }
     }
 }
 

@@ -10,6 +10,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.sqrt
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -116,6 +118,25 @@ fun DjScreen(model: Model, act: MainActivity) {
         return
     }
 
+    // Tablette tenue en large (au moins 840 dp) : deux colonnes, le pad à gauche et le clavier dessiné à droite,
+    // toujours visibles ensemble. Sinon : un seul panneau, et le bouton « Clavier » bascule de l'un à l'autre.
+    val wide = LocalConfiguration.current.screenWidthDp >= 840
+    if (wide) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) { DjPad(model, act, wide = true) }
+            Box(Modifier.weight(1f).fillMaxHeight()) { KeyboardPanel(onClose = null) }
+        }
+    } else {
+        // Sur une tablette en portrait, on évite quand même que le pad s'étire sur toute la largeur
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = 720.dp).fillMaxHeight()) { DjPad(model, act, wide = false) }
+        }
+    }
+}
+
+/** Le panneau principal du DJ : tempo, pad de couleurs, pastilles, touches d'effets et réglages. */
+@Composable
+private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
     // Touches « à maintenir » (false) ou « restent enfoncées » d'un simple toucher (true)
     var latch by remember { mutableStateOf(false) }
     // Secouer le téléphone déclenche un flash (réglage retenu)
@@ -124,7 +145,7 @@ fun DjScreen(model: Model, act: MainActivity) {
     // Vue « clavier » : le clavier d'ordinateur dessiné à l'écran, dont les touches s'allument quand on les tape.
     // Elle remplace le pad DANS la même fenêtre (surtout pas une boîte de dialogue : elle capterait les touches à notre place).
     var showKeys by remember { mutableStateOf(false) }
-    if (showKeys) { KeyboardPanel { showKeys = false }; return }
+    if (showKeys && !wide) { KeyboardPanel { showKeys = false }; return }
 
     Column(Modifier.fillMaxSize()) {
         // En-tête : tempo à gauche, arrêt à droite
@@ -205,7 +226,7 @@ fun DjScreen(model: Model, act: MainActivity) {
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Chip("Clavier", false) { showKeys = true }
+            if (!wide) Chip("Clavier", false) { showKeys = true }   // en deux colonnes, le clavier est déjà à l'écran
             // Sans la musique : les lampes restent en veilleuse et ne réagissent qu'aux touches (pour bien voir chaque effet)
             Chip("Sans la musique", DjKeys.manual) { DjKeys.chooseManual(!DjKeys.manual) }
             Chip(if (latch) "Touches : restent enfoncées" else "Touches : à maintenir", latch) {
@@ -359,7 +380,7 @@ private fun HoldKey(label: String, latch: Boolean, modifier: Modifier, set: (Boo
  * Les effets partent vraiment pendant qu'on regarde : c'est aussi un bon moyen d'apprendre la disposition.
  */
 @Composable
-private fun KeyboardPanel(onClose: () -> Unit) {
+private fun KeyboardPanel(onClose: (() -> Unit)?) {
     // Android voit-il un clavier ? On regarde toutes les 1,5 s (il peut se connecter ou s'endormir à tout moment)
     var keyboard by remember { mutableStateOf(DjKeys.keyboardName()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1500); keyboard = DjKeys.keyboardName() } }
@@ -370,7 +391,7 @@ private fun KeyboardPanel(onClose: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Jouer au clavier", style = MaterialTheme.typography.headlineSmall, color = SV.Ink, modifier = Modifier.weight(1f))
-            Chip("Retour au pad", false, onClose)
+            if (onClose != null) Chip("Retour au pad", false, onClose)   // pas de retour en deux colonnes : le pad est à côté
         }
         // Avec ou sans la musique (aussi sur la touche Retour arrière ⌫ du clavier)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
