@@ -148,7 +148,9 @@ object ShowEngine {
 
             // En mode classique sans lampes choisies mais avec une zone : on prend les lampes de la zone
             val classicIds = if (ids.isEmpty() && area != null) area.lightIds else ids
-            val s = LightShow(br, classicIds, st)
+            // Quelles lampes ne font que du blanc ? Elles danseront aussi, mais tamisées (voir LightShow.whiteLamps)
+            val whites = try { br.lamps().filter { !it.color }.map { it.id }.toSet() } catch (e: Exception) { emptySet() }
+            val s = LightShow(br, classicIds, st, whites)
             s.onStreamError = { msg -> onError?.invoke(msg); stop(app) }
             s.mode = mode
             s.palette = palette

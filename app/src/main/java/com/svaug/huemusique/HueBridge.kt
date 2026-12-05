@@ -480,6 +480,8 @@ class HueBridge(val ip: String, var user: String?) {
         return V2Info(lightRid, roomRid, fx, sceneExtra, accessories.sortedBy { it.name.lowercase() }, roomLights)
     }
 
+    fun renameScene(id: String, name: String) = checked(call("PUT", "/api/$user/scenes/$id", JSONObject().put("name", name)))
+
     /** Supprime une scène du pont. */
     fun deleteScene(id: String) = checked(call("DELETE", "/api/$user/scenes/$id"))
 

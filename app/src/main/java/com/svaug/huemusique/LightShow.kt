@@ -80,14 +80,25 @@ object Dj {
     @Volatile var touching = false   // doigt posé sur le pad de couleurs
     @Volatile var hue = 0f           // couleur choisie au doigt (degrés)
     @Volatile var level = 1f         // luminosité choisie au doigt (0..1)
-    @Volatile var flash = false      // bouton Flash maintenu
-    @Volatile var strobe = false     // bouton Strobo maintenu
-    @Volatile var black = false      // bouton Noir maintenu
-    @Volatile var wave = false       // bouton Vague maintenu
+    // Deuxième doigt sur le pad : une lampe sur deux prend SA couleur (deux couleurs en même temps)
+    @Volatile var touching2 = false
+    @Volatile var hue2 = 0f
+    @Volatile var level2 = 1f
+    @Volatile var flash = false      // touche Flash maintenue
+    @Volatile var strobe = false     // touche Strobo maintenue
+    @Volatile var black = false      // touche Noir maintenue
+    @Volatile var wave = false       // touche Vague maintenue
+    @Volatile var rainbow = false    // touche Arc-en-ciel : chaque lampe une teinte, et ça tourne
+    @Volatile var storm = false      // touche Éclairs : noir, avec des éclairs blancs au hasard
+    @Volatile var heart = false      // touche Cœur : double pulsation rouge, comme un battement de cœur
+    @Volatile var siren = false      // touche Sirène : rouge / bleu qui s'échangent
     @Volatile var lockHue = -1f      // couleur verrouillée par une pastille (-1 = aucune)
+    /** Le téléphone vient d'être secoué : flash blanc jusqu'à cet instant (ms). */
+    @Volatile var shakeUntil = 0L
 
     fun reset() {
-        touching = false; flash = false; strobe = false; black = false; wave = false; lockHue = -1f
+        touching = false; touching2 = false; flash = false; strobe = false; black = false; wave = false
+        rainbow = false; storm = false; heart = false; siren = false; lockHue = -1f; shakeUntil = 0L
     }
 }
 
@@ -101,6 +112,8 @@ class LightShow(
     private val bridge: HueBridge,
     private val ids: List<String>,
     private val stream: HueStream? = null,
+    /** Numéros des lampes qui ne font que du blanc : elles dansent aussi, mais tamisées (voir whiteLamps). */
+    private val whiteIds: Set<String> = emptySet(),
 ) {
     /** Mode fluide : permet des effets beaucoup plus rapides (vrai stroboscope). */
     private val fast = stream != null
@@ -134,6 +147,9 @@ class LightShow(
         var tt = 1           // durée de transition, en dixièmes de seconde
         var urgent = false   // un battement vient de tomber : à envoyer en priorité
         var off = false      // noir complet (mode fluide ; en classique = luminosité minimale)
+        var white = false    // lampe "blanc seulement" : on lui envoie une température de blanc, pas une couleur
+        var ct = 366         // température de blanc voulue (mired : 153 froid … 500 chaud)
+        var sentCt = -1
         var sentHue = -1
         var sentSat = -1
         var sentBri = -1
@@ -141,6 +157,8 @@ class LightShow(
         /** Assez différent de ce que la lampe affiche déjà pour valoir une requête ? */
         fun changed(): Boolean {
             if (sentBri < 0) return true
+            // Seuils larges : les blanches ne doivent pas voler les envois (10 par seconde) aux lampes couleur
+            if (white) return abs(bri - sentBri) > 10 || abs(ct - sentCt) > 30
             var dh = abs(hue - sentHue)
             if (dh > 32768) dh = 65536 - dh   // la teinte fait le tour (rouge = 0 = 65535)
             return dh > 400 || abs(bri - sentBri) > 8 || abs(sat - sentSat) > 10
@@ -149,6 +167,12 @@ class LightShow(
         fun toJson(): JSONObject {
             val j = JSONObject()
             if (sentBri < 0) j.put("on", true)   // on allume seulement au premier envoi
+            if (white) {
+                // Une lampe blanche ne comprend ni teinte ni saturation : luminosité + température de blanc
+                j.put("bri", bri).put("ct", ct).put("transitiontime", tt)
+                sentBri = bri; sentCt = ct; urgent = false
+                return j
+            }
             j.put("hue", hue).put("sat", sat).put("bri", bri).put("transitiontime", tt)
             sentHue = hue; sentSat = sat; sentBri = bri; urgent = false
             return j
@@ -156,7 +180,10 @@ class LightShow(
     }
 
     /** Un "emplacement" par lampe (classique) ou par canal de la zone (fluide). */
-    private val targets = List(stream?.channels?.size ?: ids.size) { Target() }
+    private val targets = List(stream?.channels?.size ?: ids.size) { i ->
+        // En mode classique, on sait quelles lampes sont blanches ; en mode fluide, une zone ne contient que des lampes couleur
+        Target().apply { white = stream == null && ids.getOrNull(i) in whiteIds }
+    }
     private val lock = Any()
     @Volatile private var running = false
     private var sender: Thread? = null
@@ -272,6 +299,7 @@ class LightShow(
                 Mode.EXPLOSION -> explosion(f, n, p)
             }
             applyDj(n, now)
+            whiteLamps(n, now)
             val t0 = targets[0]
             screenColor = Color.HSVToColor(
                 floatArrayOf(t0.hue * 360f / 65535f, t0.sat / 254f, 0.35f + 0.65f * t0.bri / 254f)
@@ -280,9 +308,12 @@ class LightShow(
             val out = IntArray(minOf(n, 12))
             for (i in out.indices) {
                 val t = targets[i]
-                out[i] = if (t.off) Color.BLACK else Color.HSVToColor(
-                    floatArrayOf(t.hue * 360f / 65535f, t.sat / 254f, 0.15f + 0.85f * t.bri / 254f)
-                )
+                out[i] = when {
+                    t.off -> Color.BLACK
+                    // Lampe blanche : un blanc chaud, à sa luminosité
+                    t.white -> Color.HSVToColor(floatArrayOf(38f, 0.28f, 0.15f + 0.85f * t.bri / 254f))
+                    else -> Color.HSVToColor(floatArrayOf(t.hue * 360f / 65535f, t.sat / 254f, 0.15f + 0.85f * t.bri / 254f))
+                }
             }
             screenColors = out
         }
@@ -333,6 +364,29 @@ class LightShow(
         }
     }
 
+    /**
+     * Les lampes "blanc seulement" participent à la fête sans éblouir : elles restent très tamisées
+     * (au plus ~30 % de la plage de luminosité), respirent avec le volume, bougent chacune à son rythme,
+     * marquent légèrement les battements, et leur blanc glisse du chaud au plus froid.
+     * Les commandes DJ franches (Noir, Flash, Strobo, Éclairs, secousse) gardent la main sur elles.
+     */
+    private fun whiteLamps(n: Int, now: Long) {
+        val d = Dj
+        if (d.black || d.flash || d.strobe || d.storm || now < d.shakeUntil) return
+        for (i in 0 until n) {
+            val t = targets[i]
+            if (!t.white) continue
+            // Une vague lente propre à chaque lampe (périodes ~7 s et ~11 s, décalées d'une lampe à l'autre)
+            val drift = 0.5f + 0.5f * kotlin.math.sin(now / 1100.0 + i * 2.1).toFloat()
+            val slow = 0.5f + 0.5f * kotlin.math.sin(now / 1750.0 + i * 1.3).toFloat()
+            val amount = (0.30f * (0.25f + 0.45f * slowLevel + 0.30f * drift) + 0.08f * flash).coerceIn(0f, 0.38f)
+            t.bri = briFrom(amount)
+            t.ct = (300 + 150 * slow).roundToInt()   // du blanc neutre au blanc très chaud
+            t.off = false
+            t.tt = 3                                  // fondus doux : pas de saccade sur les blanches
+        }
+    }
+
     /** Commandes du mode DJ, appliquées par-dessus l'effet musical (la plus prioritaire d'abord). */
     private fun applyDj(n: Int, now: Long) {
         val d = Dj
@@ -340,7 +394,8 @@ class LightShow(
         if (d.lockHue >= 0f) for (t in targets) { t.hue = degToHue(d.lockHue); t.sat = 254 }
         when {
             d.black -> for (t in targets) { t.off = true; t.bri = 1; t.tt = 0 }
-            d.flash -> for (t in targets) { t.hue = white; t.sat = 0; t.bri = 254; t.tt = 0 }
+            // Flash : touche maintenue, ou téléphone secoué
+            d.flash || now < d.shakeUntil -> for (t in targets) { t.hue = white; t.sat = 0; t.bri = 254; t.tt = 0 }
             d.strobe -> {
                 // ~11 flashs/s en fluide ; ~2,5/s en classique (limite du pont)
                 val lit = if (fast) now % 90 < 35 else now % 400 < 160
@@ -350,9 +405,52 @@ class LightShow(
                     t.off = !lit && fast
                 }
             }
-            d.touching -> for (t in targets) {
-                t.hue = degToHue(d.hue); t.sat = 254; t.tt = 0
-                t.bri = (1 + d.level * 253).roundToInt().coerceIn(1, 254)
+            d.storm -> {
+                // Éclairs : tout est noir ; de temps en temps, une lampe prise au hasard claque en blanc.
+                // Le "hasard" vient du numéro de la tranche de temps, mélangé : le même pour toutes les lampes.
+                val slot = now / (if (fast) 80 else 300)
+                val r = ((slot * 1103515245L + 12345L) ushr 8).toInt() and 0x7fffffff
+                val strike = if (r % 3 == 0) (r / 3) % n else -1
+                for (i in 0 until n) {
+                    val t = targets[i]
+                    t.hue = white; t.sat = 0; t.tt = 0
+                    t.bri = if (i == strike) 254 else 1
+                    t.off = fast && i != strike
+                }
+            }
+            d.siren -> {
+                // Sirène : une lampe sur deux en rouge, l'autre en bleu, et elles s'échangent
+                val swap = (now / (if (fast) 260 else 450)) % 2 == 0L
+                for (i in 0 until n) {
+                    val t = targets[i]
+                    t.hue = degToHue(if ((i % 2 == 0) == swap) 0f else 235f); t.sat = 254; t.bri = 254; t.tt = 0
+                }
+            }
+            d.heart -> {
+                // Cœur : deux pulsations rapprochées puis une pause, calées sur deux temps du morceau
+                val period = (beatMs * 2).coerceIn(700L, 1800L)
+                val ph = (now % period).toFloat() / period
+                val lit = ph < 0.13f || (ph > 0.24f && ph < 0.37f)
+                for (t in targets) {
+                    t.hue = degToHue(350f); t.sat = 254; t.tt = if (lit) 0 else 2
+                    t.bri = if (lit) 254 else 18
+                }
+            }
+            d.rainbow -> {
+                // Arc-en-ciel : les teintes sont réparties sur les lampes et tout tourne
+                val turn = (now / (if (fast) 6.0 else 12.0)) % 360.0
+                for (i in 0 until n) {
+                    val t = targets[i]
+                    t.hue = degToHue(((turn + i * 360.0 / n) % 360.0).toFloat()); t.sat = 254; t.bri = 254
+                    t.tt = if (fast) 0 else 2
+                }
+            }
+            d.touching -> for (i in 0 until n) {
+                val t = targets[i]
+                // Deux doigts : les lampes paires suivent le premier, les impaires le second
+                val second = d.touching2 && i % 2 == 1
+                t.hue = degToHue(if (second) d.hue2 else d.hue); t.sat = 254; t.tt = 0
+                t.bri = (1 + (if (second) d.level2 else d.level) * 253).roundToInt().coerceIn(1, 254)
             }
             d.wave -> {
                 // Une seule lampe allumée à la fois, qui se déplace de gauche à droite
@@ -366,8 +464,10 @@ class LightShow(
             }
         }
         // Une commande DJ vient de changer : toutes les lampes passent en priorité
-        val sig = (if (d.black) 1 else 0) + (if (d.flash) 2 else 0) + (if (d.strobe) 4 else 0) +
-            (if (d.touching) 8 else 0) + (if (d.wave) 16 else 0) + (if (d.lockHue >= 0f) 32 else 0)
+        val sig = (if (d.black) 1 else 0) + (if (d.flash || now < d.shakeUntil) 2 else 0) + (if (d.strobe) 4 else 0) +
+            (if (d.touching) 8 else 0) + (if (d.wave) 16 else 0) + (if (d.lockHue >= 0f) 32 else 0) +
+            (if (d.rainbow) 64 else 0) + (if (d.storm) 128 else 0) + (if (d.heart) 256 else 0) + (if (d.siren) 512 else 0) +
+            (if (d.touching2) 1024 else 0)
         if (sig != lastDjSig) {
             lastDjSig = sig
             for (t in targets) t.urgent = true

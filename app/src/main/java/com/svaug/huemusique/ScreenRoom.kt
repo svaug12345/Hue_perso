@@ -118,6 +118,7 @@ fun RoomScreen(model: Model) {
     // Mode « Organiser » des scènes et animations ; scène dont on confirme la suppression ; ajout d'un accessoire
     var organising by remember { mutableStateOf(false) }
     var deleteScene by remember { mutableStateOf<HueScene?>(null) }
+    var renameScene by remember { mutableStateOf<HueScene?>(null) }
     var addingAccessory by remember { mutableStateOf(false) }
 
     picking?.let { initial ->
@@ -204,7 +205,8 @@ fun RoomScreen(model: Model) {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SV.Surface).padding(start = 14.dp, end = 2.dp)) {
                         scenes.forEachIndexed { i, sc ->
                             EditRow(sc.name, sc.colors.map { Color(it) }, i > 0, i < scenes.size - 1,
-                                onUp = { model.moveScene(sc, -1) }, onDown = { model.moveScene(sc, +1) }, onDelete = { deleteScene = sc })
+                                onUp = { model.moveScene(sc, -1) }, onDown = { model.moveScene(sc, +1) }, onDelete = { deleteScene = sc },
+                                onRename = { renameScene = sc })
                         }
                     }
                 } else {
@@ -333,6 +335,7 @@ fun RoomScreen(model: Model) {
         LampSheet(model, l, room, onColor = { sheetLamp = null; picking = setOf(l.id) }) { sheetLamp = null }
     }
     if (renaming) NameDialog("Nom de la pièce", room.name, { renaming = false }) { model.renameRoom(room, it) }
+    renameScene?.let { sc -> NameDialog("Nom de la scène", sc.name, { renameScene = null }) { model.renameScene(sc, it) } }
     deleteScene?.let { sc ->
         // Une scène est enregistrée dans le pont : la supprimer l'enlève aussi de l'appli Philips Hue
         AlertDialog(
@@ -381,7 +384,7 @@ fun RoomScreen(model: Model) {
 @Composable
 private fun EditRow(
     name: String, colors: List<Color>, canUp: Boolean, canDown: Boolean,
-    onUp: () -> Unit, onDown: () -> Unit, onDelete: () -> Unit,
+    onUp: () -> Unit, onDown: () -> Unit, onDelete: () -> Unit, onRename: (() -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -394,7 +397,17 @@ private fun EditRow(
             ),
         )
         Spacer(Modifier.width(12.dp))
-        Text(name, style = MaterialTheme.typography.bodyLarge, color = SV.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // Toucher le nom le change (quand c'est possible : les scènes ; un petit crayon le signale)
+        Row(
+            Modifier.weight(1f).then(if (onRename != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onRename) else Modifier).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = SV.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (onRename != null) {
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Filled.Edit, "Renommer", Modifier.size(14.dp), tint = SV.Muted)
+            }
+        }
         IconButton(onClick = onUp, enabled = canUp) { Icon(Icons.Filled.KeyboardArrowUp, "Monter", tint = if (canUp) SV.Teal else SV.Line) }
         IconButton(onClick = onDown, enabled = canDown) { Icon(Icons.Filled.KeyboardArrowDown, "Descendre", tint = if (canDown) SV.Teal else SV.Line) }
         IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Supprimer", tint = SV.Muted) }

@@ -1105,6 +1105,17 @@ class Model private constructor(private val app: Context) {
         prefs.edit().putString("sceneOrder", sceneOrder.joinToString(",")).apply()
     }
 
+    /** Renomme une scène dans le pont (le nouveau nom apparaît aussi dans l'appli Philips Hue). */
+    fun renameScene(sc: HueScene, name: String) {
+        val br = bridge ?: return
+        val n = name.trim().take(32)
+        if (n.isEmpty() || n == sc.name) return
+        scenes = scenes.map { if (it.id == sc.id) it.copy(name = n) else it }
+        io.execute {
+            try { br.renameScene(sc.id, n) } catch (e: Exception) { ui.post { say("Renommage refusé : ${e.message ?: "erreur"}"); extrasAt = 0L; loadLights() } }
+        }
+    }
+
     /** Supprime une scène DU PONT (elle disparaît aussi de l'appli Philips Hue). */
     fun deleteScene(sc: HueScene) {
         val br = bridge ?: return

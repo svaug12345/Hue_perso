@@ -1,5 +1,15 @@
 package com.svaug.huemusique
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.sqrt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,7 +66,10 @@ import androidx.compose.ui.unit.sp
  * L'onglet DJ : on « joue » de la lumière avec les doigts, par-dessus la musique.
  *  - le grand pad : les lampes suivent le doigt (gauche-droite = couleur, haut-bas = luminosité)
  *  - les pastilles : figent une couleur (la musique garde le rythme) ; « Auto » la libère
- *  - quatre touches à MAINTENIR : Flash, Strobo, Noir, Vague
+ *  - deux doigts sur le pad : deux couleurs en même temps (une lampe sur deux)
+ *  - huit touches d'effets : Flash, Strobo, Noir, Vague, Arc-en-ciel, Éclairs, Cœur, Sirène — à maintenir,
+ *    ou qui restent enfoncées d'un simple toucher
+ *  - secouer le téléphone : un flash
  *  - les effets, pour en changer d'un geste
  */
 @Composable
@@ -96,6 +109,12 @@ fun DjScreen(model: Model, act: MainActivity) {
         }
         return
     }
+
+    // Touches « à maintenir » (false) ou « restent enfoncées » d'un simple toucher (true)
+    var latch by remember { mutableStateOf(false) }
+    // Secouer le téléphone déclenche un flash (réglage retenu)
+    var shake by remember { mutableStateOf(model.prefs.getBoolean("djShake", true)) }
+    ShakeToFlash(enabled = shake)
 
     Column(Modifier.fillMaxSize()) {
         // En-tête : tempo à gauche, arrêt à droite
@@ -144,15 +163,36 @@ fun DjScreen(model: Model, act: MainActivity) {
             }
         }
 
-        // Les quatre touches à maintenir (on peut en tenir plusieurs à la fois)
+        // Huit touches d'effets, sur deux rangées (on peut en tenir plusieurs à la fois)
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            HoldKey("Flash", Modifier.weight(1f)) { Dj.flash = it }
-            HoldKey("Strobo", Modifier.weight(1f)) { Dj.strobe = it }
-            HoldKey("Noir", Modifier.weight(1f)) { Dj.black = it }
-            HoldKey("Vague", Modifier.weight(1f)) { Dj.wave = it }
+            HoldKey("Flash", latch, Modifier.weight(1f)) { Dj.flash = it }
+            HoldKey("Strobo", latch, Modifier.weight(1f)) { Dj.strobe = it }
+            HoldKey("Noir", latch, Modifier.weight(1f)) { Dj.black = it }
+            HoldKey("Vague", latch, Modifier.weight(1f)) { Dj.wave = it }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HoldKey("Arc-en-ciel", latch, Modifier.weight(1f)) { Dj.rainbow = it }
+            HoldKey("Éclairs", latch, Modifier.weight(1f)) { Dj.storm = it }
+            HoldKey("Cœur", latch, Modifier.weight(1f)) { Dj.heart = it }
+            HoldKey("Sirène", latch, Modifier.weight(1f)) { Dj.siren = it }
+        }
+        // Deux réglages de jeu : garder une touche enfoncée d'un simple toucher, et secouer le téléphone pour flasher
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Chip(if (latch) "Touches : restent enfoncées" else "Touches : à maintenir", latch) {
+                latch = !latch
+                // En quittant le mode « restent enfoncées », on relâche tout
+                if (!latch) { Dj.flash = false; Dj.strobe = false; Dj.black = false; Dj.wave = false; Dj.rainbow = false; Dj.storm = false; Dj.heart = false; Dj.siren = false }
+            }
+            Chip("Secouer = flash", shake) { shake = !shake; model.prefs.edit().putBoolean("djShake", shake).apply() }
         }
 
         // Changer d'effet d'un geste (les puces passent à la ligne, rien à faire glisser)
@@ -167,10 +207,38 @@ fun DjScreen(model: Model, act: MainActivity) {
     }
 }
 
-/** Le pad : un arc-en-ciel qui s'assombrit vers le bas. Les lampes suivent le doigt tant qu'il est posé. */
+/**
+ * Secouer le téléphone = un flash blanc d'un quart de seconde.
+ * On écoute l'accéléromètre : au repos il mesure la pesanteur (≈ 9,8 m/s²) ; une secousse franche dépasse 2,3 fois ça.
+ * Aucune autorisation n'est nécessaire, et le capteur n'est écouté que tant que l'onglet DJ est affiché.
+ */
+@Composable
+private fun ShakeToFlash(enabled: Boolean) {
+    val ctx = LocalContext.current
+    DisposableEffect(enabled) {
+        val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / SensorManager.GRAVITY_EARTH
+                if (g > 2.3f) Dj.shakeUntil = System.currentTimeMillis() + 250
+            }
+            override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
+        }
+        if (enabled && sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        onDispose { sm?.unregisterListener(listener) }
+    }
+}
+
+/**
+ * Le pad : un arc-en-ciel qui s'assombrit vers le bas. Les lampes suivent le doigt tant qu'il est posé.
+ * Avec DEUX doigts, une lampe sur deux suit chaque doigt : deux couleurs en même temps.
+ */
 @Composable
 private fun ColorPad(modifier: Modifier) {
+    // Position des deux doigts (null = pas posé), pour dessiner un anneau sous chacun
     var finger by remember { mutableStateOf<Offset?>(null) }
+    var finger2 by remember { mutableStateOf<Offset?>(null) }
     val rainbow = remember { (0..360 step 30).map { Color.hsv(it % 360f, 1f, 1f) } }
     Box(
         modifier
@@ -178,8 +246,8 @@ private fun ColorPad(modifier: Modifier) {
             .drawBehind {
                 drawRect(Brush.horizontalGradient(rainbow))
                 drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-                // Un anneau blanc sous le doigt
-                finger?.let { f ->
+                // Un anneau blanc sous chaque doigt
+                for (f in listOfNotNull(finger, finger2)) {
                     drawCircle(Color.White, 26.dp.toPx(), f, style = Stroke(3.dp.toPx()))
                     drawCircle(Color.White.copy(alpha = 0.25f), 26.dp.toPx(), f)
                 }
@@ -187,55 +255,77 @@ private fun ColorPad(modifier: Modifier) {
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    // Position du doigt → couleur (0..360°) et luminosité (haut = fort)
-                    fun follow(pos: Offset) {
+                    // Position d'un doigt → (couleur 0..360°, luminosité : haut = fort, position bornée au pad)
+                    fun read(pos: Offset): Triple<Float, Float, Offset> {
                         val x = pos.x.coerceIn(0f, size.width.toFloat())
                         val y = pos.y.coerceIn(0f, size.height.toFloat())
-                        Dj.hue = (x / size.width * 360f).coerceIn(0f, 359.9f)
-                        Dj.level = (1f - y / size.height).coerceIn(0.03f, 1f)
-                        finger = Offset(x, y)
+                        return Triple((x / size.width * 360f).coerceIn(0f, 359.9f), (1f - y / size.height).coerceIn(0.03f, 1f), Offset(x, y))
                     }
-                    follow(down.position)
+                    var first = down.id        // le doigt qui commande les lampes paires
+                    var second: PointerId? = null   // l'éventuel deuxième doigt (lampes impaires)
+                    read(down.position).let { (h, l, o) -> Dj.hue = h; Dj.level = l; finger = o }
                     Dj.touching = true
                     while (true) {
                         val e = awaitPointerEvent()
-                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!c.pressed) break
-                        follow(c.position)
-                        c.consume()
+                        val pressed = e.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        // Le premier doigt s'est levé : celui qui reste prend sa place
+                        if (pressed.none { it.id == first }) { first = pressed[0].id; second = null }
+                        // Un autre doigt posé devient le deuxième ; s'il se lève, on revient à une seule couleur
+                        if (second == null || pressed.none { it.id == second }) second = pressed.firstOrNull { it.id != first }?.id
+                        for (c in pressed) {
+                            val (h, l, o) = read(c.position)
+                            if (c.id == first) { Dj.hue = h; Dj.level = l; finger = o }
+                            else if (c.id == second) { Dj.hue2 = h; Dj.level2 = l; finger2 = o }
+                            c.consume()
+                        }
+                        Dj.touching2 = second != null
+                        if (second == null) finger2 = null
                     }
-                    Dj.touching = false
-                    finger = null
+                    Dj.touching = false; Dj.touching2 = false
+                    finger = null; finger2 = null
                 }
             },
     ) {
         if (finger == null) {
             Text(
-                "Pose le doigt : les lampes te suivent",
+                "Pose un doigt : les lampes te suivent.\nDeux doigts : deux couleurs.",
                 style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.align(Alignment.Center),
+                textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center),
             )
         }
     }
 }
 
-/** Une touche active tant que le doigt reste posé dessus. */
+/**
+ * Une touche d'effet.
+ *  - latch = false : active tant que le doigt reste posé dessus
+ *  - latch = true  : un toucher l'enfonce, un autre la relâche (pour garder les mains libres)
+ */
 @Composable
-private fun HoldKey(label: String, modifier: Modifier, set: (Boolean) -> Unit) {
+private fun HoldKey(label: String, latch: Boolean, modifier: Modifier, set: (Boolean) -> Unit) {
     var held by remember { mutableStateOf(false) }
+    // En repassant en mode « à maintenir », plus aucune touche n'est enfoncée
+    LaunchedEffect(latch) { if (!latch) held = false }
+    val locked by rememberUpdatedState(latch)
     Box(
-        modifier.height(68.dp).clip(RoundedCornerShape(20.dp))
+        modifier.height(56.dp).clip(RoundedCornerShape(18.dp))
             .background(if (held) SV.Teal else SV.Surface)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown()
-                    held = true; set(true)
-                    waitForUpOrCancellation()   // relâché, ou geste annulé : dans les deux cas on coupe
-                    held = false; set(false)
+                    if (locked) {
+                        held = !held; set(held)
+                        waitForUpOrCancellation()
+                    } else {
+                        held = true; set(true)
+                        waitForUpOrCancellation()   // relâché, ou geste annulé : dans les deux cas on coupe
+                        held = false; set(false)
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (held) SV.OnTeal else SV.Ink)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (held) SV.OnTeal else SV.Ink, maxLines = 1)
     }
 }
