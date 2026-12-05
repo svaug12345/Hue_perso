@@ -616,8 +616,9 @@ class Model private constructor(private val app: Context) {
         syncFromEngine()
     }
 
-    fun stop(ctx: Context) {
-        ShowEngine.stop(ctx)
+    /** restoreLight = true : remettre la lumière d'origine quoi que dise le réglage (coupure de la synchro depuis le DJ). */
+    fun stop(ctx: Context, restoreLight: Boolean = false) {
+        ShowEngine.stop(ctx, forceRestore = restoreLight)
         syncFromEngine()
     }
 

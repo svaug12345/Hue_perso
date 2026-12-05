@@ -304,14 +304,16 @@ object ShowEngine {
      * @param cream true = au lieu de remettre les lampes comme avant,
      *              on les passe en lumière crème tamisée (bouton « Stop crème »)
      */
-    fun stop(ctx: Context, cream: Boolean = false) {
+    fun stop(ctx: Context, cream: Boolean = false, forceRestore: Boolean = false) {
         if (!playing) return
         playing = false
         val app = ctx.applicationContext
         app.stopService(Intent(app, ShowService::class.java))
         onState?.invoke()
         // Après une séance « DJ seul », on remet TOUJOURS la lumière d'origine (c'est le principe même du mode)
-        val restoreNow = restore || silent
+        // forceRestore : demandé par l'onglet DJ quand on coupe la synchro musique (la lumière d'origine doit revenir,
+        // même si le réglage « Remettre comme avant à l'arrêt » est décoché)
+        val restoreNow = restore || silent || forceRestore
         silent = false
         io.execute {
             ticker?.interrupt(); ticker?.join(500); ticker = null

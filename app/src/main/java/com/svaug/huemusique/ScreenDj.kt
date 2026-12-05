@@ -105,7 +105,7 @@ fun DjScreen(model: Model, act: MainActivity) {
     // Basculer la synchro musique : avec → on arrête la musique (la lumière d'origine revient, le DJ seul reprend) ;
     // sans → on lance la musique-lumière, les touches s'ajoutent alors à la musique.
     DisposableEffect(Unit) {
-        DjKeys.onSync = { if (model.djOnly || !model.playing) act.tryStart() else model.stop(act) }
+        DjKeys.onSync = { if (model.djOnly || !model.playing) act.tryStart() else model.stop(act, restoreLight = true) }
         onDispose { }
     }
     LaunchedEffect(model.djOnly) { DjKeys.showManual(model.djOnly) }
