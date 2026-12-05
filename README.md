@@ -7,6 +7,10 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.4.1
+- **Animations qui bougent vraiment** : après avoir lancé l'animation sur le pont, l'appli **vérifie** que le pont anime les lampes (état `dynamics.status` de chaque lampe). Si ce n'est pas le cas, **le téléphone prend le relais** et envoie lui-même les couleurs en fondu continu — tant que l'appli reste ouverte ; la ligne « En cours » l'indique (« par le téléphone »). Un message dit lequel des deux anime
+- **Vitesse des animations** : un curseur (comme la luminosité), appliqué en direct à l'animation en cours
+
 ## Nouveautés v3.4.0
 - **Animations corrigées** : le pont refusait la scène d'animation (« Light action targets not matching lights in referenced group ») parce qu'elle ne visait que les lampes joignables. Elle vise maintenant **toutes** les lampes de la pièce, chacune ne recevant que ce qu'elle sait faire
 - **Boutons des interrupteurs variateurs** (fiche d'un accessoire → « Régler les boutons ici ») : pièce commandée, bouton I (rallumer comme avant, lumière crème ou une scène), bouton O (éteindre ou une scène), boutons du milieu = luminosité

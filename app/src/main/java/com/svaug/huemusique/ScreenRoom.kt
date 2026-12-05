@@ -240,7 +240,7 @@ fun RoomScreen(model: Model) {
                     )
                 } else {
                     Text(
-                        "Les lampes passent lentement d'une couleur à l'autre. C'est le pont qui s'en charge : ça continue téléphone éteint.",
+                        "Les lampes passent d'une couleur à l'autre. Quand le pont s'en charge, ça continue téléphone éteint.",
                         style = MaterialTheme.typography.labelSmall, color = SV.Muted, modifier = Modifier.padding(bottom = 10.dp),
                     )
                     // null = la tuile « ✨ Décrire »
@@ -260,11 +260,17 @@ fun RoomScreen(model: Model) {
                             ColorTile(label, p.colors(), selected = playing?.second == label) { model.playAnimation(room, members, label, p, speed) }
                         }
                     }
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // La vitesse : un curseur, comme pour la luminosité. Relâché, il s'applique à l'animation en cours.
+                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Vitesse", style = MaterialTheme.typography.labelMedium, color = SV.Muted)
-                        Chip("Lente", speed == 0.15) { speed = 0.15 }
-                        Chip("Moyenne", speed == 0.35) { speed = 0.35 }
-                        Chip("Vive", speed == 0.65) { speed = 0.65 }
+                        ThinSlider(
+                            speed.toFloat(), { v, done -> speed = v.toDouble(); if (done) model.setAnimSpeed(room, speed) },
+                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                        )
+                        Text(
+                            when { speed < 0.25 -> "lente"; speed < 0.6 -> "moyenne"; speed < 0.9 -> "vive"; else -> "très vive" },
+                            style = MaterialTheme.typography.labelMedium, color = SV.Muted, modifier = Modifier.width(64.dp),
+                        )
                     }
                 }
                 // Ce qui tourne en ce moment, et comment l'arrêter
@@ -274,7 +280,12 @@ fun RoomScreen(model: Model) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (model.animBusy) "Je prépare l'animation…" else "En cours : ${playing?.second}",
+                            when {
+                                model.animBusy -> "Je prépare l'animation…"
+                                // Menée par le téléphone : on prévient qu'elle s'arrête si l'appli est fermée
+                                model.phoneAnimated[room.id] == true -> "En cours : ${playing?.second} (par le téléphone)"
+                                else -> "En cours : ${playing?.second}"
+                            },
                             style = MaterialTheme.typography.labelLarge, color = SV.Ink, modifier = Modifier.weight(1f).padding(vertical = 8.dp),
                         )
                         if (!model.animBusy) TextButton({ model.stopAnimation(room) }) { Text("Arrêter", color = SV.Teal) }

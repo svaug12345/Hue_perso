@@ -580,6 +580,23 @@ class HueBridge(val ip: String, var user: String?) {
             JSONObject().put("recall", JSONObject().put("action", if (dynamic) "dynamic_palette" else "active")))
     }
 
+    /**
+     * Change la vitesse d'une scène animée. Le pont n'applique la nouvelle vitesse à une animation déjà
+     * lancée que si on la relance : on enregistre donc la vitesse, puis on rappelle la scène en animation.
+     */
+    fun setSceneSpeed(rid: String, speed: Double) {
+        callV2("PUT", "/clip/v2/resource/scene/$rid", JSONObject().put("speed", speed.coerceIn(0.0, 1.0)))
+        recallSceneV2(rid, dynamic = true)
+    }
+
+    /**
+     * Combien de ces lampes le pont anime-t-il vraiment en ce moment ?
+     * Chaque lampe v2 indique son état dans "dynamics.status" : "dynamic_palette" = elle suit une scène animée.
+     * Sert à vérifier qu'une animation a bien démarré, au lieu de le supposer.
+     */
+    fun dynamicCount(lightRids: Set<String>): Int =
+        v2List("light").count { it.optString("id") in lightRids && it.optJSONObject("dynamics")?.optString("status") == "dynamic_palette" }
+
     /** Fige une scène animée (les lampes gardent la couleur du moment). */
     fun freezeScene(rid: String) {
         callV2("PUT", "/clip/v2/resource/scene/$rid", JSONObject().put("recall", JSONObject().put("action", "static")))

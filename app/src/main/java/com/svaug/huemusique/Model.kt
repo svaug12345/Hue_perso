@@ -886,6 +886,7 @@ class Model private constructor(private val app: Context) {
         else action.put("hue", (look.hue / 360f * 65535f).toInt().coerceIn(0, 65535)).put("sat", (look.sat * 254).toInt().coerceIn(0, 254))
         // Une lampe "blanc seulement" ne peut pas prendre une couleur : elle garde son blanc
         animating.remove(room.id)   // une couleur choisie à la main prend la place de l'animation
+        stopLoop(room.id)
         val able = targets.filter { it.reachable && (look.white || it.color) }
         for (l in able) { looks[l.id] = look; on["l${l.id}"] = true }
         refreshRooms()
@@ -905,6 +906,7 @@ class Model private constructor(private val app: Context) {
         val br = bridge ?: return
         on["g${sc.group}"] = true
         val rid = sc.rid
+        stopLoop(sc.group)
         if (dynamic && rid != null) {
             animating[sc.group] = rid to sc.name
             io.execute {
@@ -921,9 +923,19 @@ class Model private constructor(private val app: Context) {
         reloadSoon()
     }
 
+    /** Pièces dont l'animation est menée par le TÉLÉPHONE (le pont n'ayant pas voulu l'animer lui-même). */
+    val phoneAnimated = mutableStateMapOf<String, Boolean>()
+    /** Les boucles d'animation menées par le téléphone : numéro de pièce → la tâche qui se relance toute seule. */
+    private val loops = HashMap<String, Runnable>()
+    private val loopSpeed = HashMap<String, Double>()
+
     /**
-     * Lance une animation dans une pièce : les lampes passent lentement d'une couleur de la palette à l'autre.
-     * C'est le pont qui l'exécute (une scène « Animation : … » y est enregistrée) : elle continue téléphone éteint.
+     * Lance une animation dans une pièce : les lampes passent d'une couleur de la palette à l'autre.
+     *
+     * 1) On demande au PONT de s'en charger (une scène « Animation : … » y est enregistrée et jouée en
+     *    mode animé) : dans ce cas elle continue téléphone éteint.
+     * 2) On VÉRIFIE ensuite que le pont anime vraiment les lampes. Sinon, c'est le téléphone qui prend le
+     *    relais : il envoie lui-même les couleurs, tant que l'appli reste ouverte.
      * speed : 0 = très lent … 1 = rapide.
      */
     fun playAnimation(room: Room, members: List<Lamp>, name: String, palette: Palette, speed: Double = 0.3) {
@@ -936,15 +948,26 @@ class Model private constructor(private val app: Context) {
         val colors = palette.hues.indices.map { android.graphics.Color.HSVToColor(floatArrayOf(palette.hues[it].toFloat(), palette.sats[it] / 254f, 1f)) }
         // On garde la luminosité de la pièce si elle est allumée, sinon 70 %
         val level = if (on["g${room.id}"] == true) (bri["g${room.id}"] ?: 178) * 100 / 254 else 70
+        stopLoop(room.id)
         animBusy = true
         io.execute {
             try {
                 val rid = br.playAnimation(roomRid, name, lights, colors, level, speed)
+                // Le pont met un instant à démarrer : on lui laisse 1,5 s avant de vérifier
+                Thread.sleep(1500)
+                val moving = try { br.dynamicCount(lights.map { it.first }.toSet()) } catch (e: Exception) { -1 }
                 ui.post {
                     animBusy = false
                     animating[room.id] = rid to name
                     on["g${room.id}"] = true
                     for (l in members) if (l.reachable) on["l${l.id}"] = true
+                    if (moving == 0) {
+                        // Le pont a bien enregistré la scène mais n'anime aucune lampe : le téléphone prend le relais
+                        startLoop(room, members, palette, speed)
+                        say("Le pont n'anime pas ces lampes : le téléphone s'en charge (tant que l'appli reste ouverte).")
+                    } else {
+                        say(if (moving > 0) "Animation lancée par le pont sur $moving lampe(s)." else "Animation lancée.")
+                    }
                     reloadSoon()
                 }
             } catch (e: Exception) {
@@ -953,11 +976,66 @@ class Model private constructor(private val app: Context) {
         }
     }
 
+    /** Durée d'une étape de l'animation menée par le téléphone : de 20 s (très lent) à 1,5 s (rapide). */
+    private fun stepMs(speed: Double): Long {
+        val slow = 1.0 - speed.coerceIn(0.0, 1.0)
+        return (1500 + 18500 * slow * slow).toLong()
+    }
+
+    /**
+     * L'animation menée par le téléphone : à chaque étape, chaque lampe couleur reçoit la couleur suivante
+     * de la palette, avec un fondu qui dure presque toute l'étape (les lampes ne s'arrêtent donc jamais de glisser).
+     */
+    private fun startLoop(room: Room, members: List<Lamp>, palette: Palette, speed: Double) {
+        stopLoop(room.id)
+        val lamps = members.filter { it.reachable && it.color }
+        if (lamps.isEmpty()) return
+        loopSpeed[room.id] = speed
+        phoneAnimated[room.id] = true
+        var step = 0
+        val task = object : Runnable {
+            override fun run() {
+                if (loops[room.id] !== this) return   // arrêtée ou remplacée entre-temps
+                val period = stepMs(loopSpeed[room.id] ?: speed)
+                lamps.forEachIndexed { i, l ->
+                    val k = (i + step) % palette.hues.size
+                    looks[l.id] = Look(false, palette.hues[k].toFloat(), palette.sats[k] / 254f, 366)
+                    send("l", l.id, JSONObject().put("on", true)
+                        .put("hue", palette.hues[k] * 65535 / 360).put("sat", palette.sats[k])
+                        .put("transitiontime", (period * 9 / 1000).toInt().coerceAtLeast(4)))   // dixièmes de seconde, 90 % de l'étape
+                }
+                step++
+                ui.postDelayed(this, period)
+            }
+        }
+        loops[room.id] = task
+        task.run()
+    }
+
+    private fun stopLoop(roomId: String) {
+        loops.remove(roomId)?.let { ui.removeCallbacks(it) }
+        loopSpeed.remove(roomId)
+        phoneAnimated.remove(roomId)
+    }
+
+    /** Le curseur de vitesse : s'applique tout de suite à l'animation en cours de la pièce. */
+    fun setAnimSpeed(room: Room, speed: Double) {
+        val br = bridge ?: return
+        val rid = animating[room.id]?.first ?: return
+        if (phoneAnimated[room.id] == true) {
+            loopSpeed[room.id] = speed   // prise en compte à l'étape suivante
+        } else {
+            io.execute { try { br.setSceneSpeed(rid, speed) } catch (e: Exception) { } }
+        }
+    }
+
     /** Arrête l'animation d'une pièce : les lampes gardent la couleur du moment. */
     fun stopAnimation(room: Room) {
         val br = bridge ?: return
+        val byPhone = phoneAnimated[room.id] == true
+        stopLoop(room.id)
         val rid = animating.remove(room.id)?.first ?: return
-        io.execute { try { br.freezeScene(rid) } catch (e: Exception) { } }
+        if (!byPhone) io.execute { try { br.freezeScene(rid) } catch (e: Exception) { } }
         reloadSoon()
     }
 
