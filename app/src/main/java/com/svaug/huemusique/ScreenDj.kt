@@ -155,7 +155,7 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
     // Vue « clavier » : le clavier d'ordinateur dessiné à l'écran, dont les touches s'allument quand on les tape.
     // Elle remplace le pad DANS la même fenêtre (surtout pas une boîte de dialogue : elle capterait les touches à notre place).
     var showKeys by remember { mutableStateOf(false) }
-    if (showKeys && !wide) { KeyboardPanel { showKeys = false }; return }
+    if (showKeys && !wide) { KeyboardPanel(onClose = { showKeys = false }); return }
 
     Column(Modifier.fillMaxSize()) {
         // En-tête : tempo à gauche, arrêt à droite
@@ -239,6 +239,8 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
             if (!wide) Chip("Clavier", false) { showKeys = true }   // en deux colonnes, le clavier est déjà à l'écran
             // Sans la musique : les lampes restent en veilleuse et ne réagissent qu'aux touches (pour bien voir chaque effet)
             Chip("Sans la musique", DjKeys.manual) { DjKeys.chooseManual(!DjKeys.manual) }
+            // Figer : les lampes gardent leur couleur du moment (aussi sur la barre d'espace du clavier)
+            Chip(if (DjKeys.frozen) "Lumière figée" else "Figer", DjKeys.frozen) { DjKeys.chooseFreeze(!DjKeys.frozen) }
             Chip(if (latch) "Touches : restent enfoncées" else "Touches : à maintenir", latch) {
                 latch = !latch
                 // En quittant le mode « restent enfoncées », on relâche tout
