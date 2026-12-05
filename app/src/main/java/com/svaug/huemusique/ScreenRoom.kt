@@ -290,6 +290,13 @@ fun RoomScreen(model: Model) {
                         )
                         if (!model.animBusy) TextButton({ model.stopAnimation(room) }) { Text("Arrêter", color = SV.Teal) }
                     }
+                    // Si le pont anime trop discrètement : on peut confier l'animation au téléphone
+                    if (!model.animBusy && playing != null && model.phoneAnimated[room.id] != true) {
+                        Text(
+                            "Trop discret ? Animer par le téléphone", style = MaterialTheme.typography.labelMedium, color = SV.Teal,
+                            modifier = Modifier.padding(top = 4.dp).clip(CircleShape).clickable { model.animateByPhone(room, members) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
 

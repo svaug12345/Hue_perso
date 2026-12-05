@@ -851,6 +851,8 @@ class Model private constructor(private val app: Context) {
     }
 
     fun switch(kind: String, id: String, value: Boolean, members: List<Lamp> = emptyList()) {
+        // Éteindre une pièce arrête aussi son animation (sinon le téléphone la rallumerait à l'étape suivante)
+        if (kind == "g" && !value) { stopLoop(id); animating.remove(id) }
         on[kind + id] = value
         for (m in members) on["l${m.id}"] = value
         if (kind == "l") refreshRooms()
@@ -928,6 +930,8 @@ class Model private constructor(private val app: Context) {
     /** Les boucles d'animation menées par le téléphone : numéro de pièce → la tâche qui se relance toute seule. */
     private val loops = HashMap<String, Runnable>()
     private val loopSpeed = HashMap<String, Double>()
+    /** Dernière animation lancée dans chaque pièce (pour pouvoir la confier au téléphone après coup). */
+    private val lastAnim = HashMap<String, Pair<Palette, Double>>()
 
     /**
      * Lance une animation dans une pièce : les lampes passent d'une couleur de la palette à l'autre.
@@ -949,6 +953,7 @@ class Model private constructor(private val app: Context) {
         // On garde la luminosité de la pièce si elle est allumée, sinon 70 %
         val level = if (on["g${room.id}"] == true) (bri["g${room.id}"] ?: 178) * 100 / 254 else 70
         stopLoop(room.id)
+        lastAnim[room.id] = palette to speed
         animBusy = true
         io.execute {
             try {
@@ -1018,9 +1023,24 @@ class Model private constructor(private val app: Context) {
         phoneAnimated.remove(roomId)
     }
 
+    /**
+     * Confie au téléphone l'animation que le pont mène (utile si le pont l'anime trop discrètement) :
+     * on fige la scène du pont, puis le téléphone envoie lui-même les couleurs.
+     */
+    fun animateByPhone(room: Room, members: List<Lamp>) {
+        val br = bridge ?: return
+        val (palette, speed) = lastAnim[room.id] ?: return
+        val rid = animating[room.id]?.first ?: return
+        io.execute {
+            try { br.freezeScene(rid) } catch (e: Exception) { }
+            ui.post { startLoop(room, members, palette, loopSpeed[room.id] ?: speed) }
+        }
+    }
+
     /** Le curseur de vitesse : s'applique tout de suite à l'animation en cours de la pièce. */
     fun setAnimSpeed(room: Room, speed: Double) {
         val br = bridge ?: return
+        lastAnim[room.id]?.let { lastAnim[room.id] = it.first to speed }
         val rid = animating[room.id]?.first ?: return
         if (phoneAnimated[room.id] == true) {
             loopSpeed[room.id] = speed   // prise en compte à l'étape suivante
@@ -1261,6 +1281,8 @@ class Model private constructor(private val app: Context) {
 
     /** "0" = le groupe de toutes les lampes de la maison. */
     fun allOff() {
+        for (id in loops.keys.toList()) stopLoop(id)
+        animating.clear()
         for (k in on.keys.toList()) on[k] = false
         send("g", "0", JSONObject().put("on", false))
     }
