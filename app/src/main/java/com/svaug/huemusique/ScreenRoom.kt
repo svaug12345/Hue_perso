@@ -29,7 +29,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -112,6 +115,10 @@ fun RoomScreen(model: Model) {
     var animated by rememberSaveable { mutableStateOf(false) }
     var speed by rememberSaveable { mutableStateOf(0.35) }
     var describing by remember { mutableStateOf(false) }
+    // Mode « Organiser » des scènes et animations ; scène dont on confirme la suppression ; ajout d'un accessoire
+    var organising by remember { mutableStateOf(false) }
+    var deleteScene by remember { mutableStateOf<HueScene?>(null) }
+    var addingAccessory by remember { mutableStateOf(false) }
 
     picking?.let { initial ->
         // Le retour d'Android referme d'abord le sélecteur
@@ -177,51 +184,88 @@ fun RoomScreen(model: Model) {
             }
 
             // ------------------------------------------------------ scènes du pont, en tuiles à leurs couleurs
-            val scenes = model.scenes.filter { it.group == room.id }
+            val scenes = model.scenesOf(room.id)
             val playing = model.animating[room.id]
             if (real && scenes.isNotEmpty()) {
                 Row(Modifier.padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Scènes", style = MaterialTheme.typography.titleMedium, color = SV.Ink, modifier = Modifier.weight(1f))
-                    // Animées : le pont fait varier lentement les couleurs de la scène entre les lampes
-                    Text("Animées", style = MaterialTheme.typography.labelMedium, color = if (animated) SV.Teal else SV.Muted)
-                    Switch(animated, { animated = it }, colors = switchColors, modifier = Modifier.scale(0.72f))
+                    if (!organising) {
+                        // Animées : le pont fait varier lentement les couleurs de la scène entre les lampes
+                        Text("Animées", style = MaterialTheme.typography.labelMedium, color = if (animated) SV.Teal else SV.Muted)
+                        Switch(animated, { animated = it }, colors = switchColors, modifier = Modifier.scale(0.72f))
+                    }
+                    // Organiser : changer l'ordre, supprimer (scènes et animations)
+                    Text(
+                        if (organising) "Terminé" else "Organiser", style = MaterialTheme.typography.labelLarge, color = SV.Teal,
+                        modifier = Modifier.clip(CircleShape).clickable { organising = !organising }.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
                 }
-                Grid(scenes, columns = 3, gap = 10.dp) { sc ->
-                    ColorTile(sc.name, sc.colors.map { Color(it) }, selected = playing?.first == sc.rid && sc.rid != null) {
-                        model.recallScene(sc, dynamic = animated)
+                if (organising) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SV.Surface).padding(start = 14.dp, end = 2.dp)) {
+                        scenes.forEachIndexed { i, sc ->
+                            EditRow(sc.name, sc.colors.map { Color(it) }, i > 0, i < scenes.size - 1,
+                                onUp = { model.moveScene(sc, -1) }, onDown = { model.moveScene(sc, +1) }, onDelete = { deleteScene = sc })
+                        }
+                    }
+                } else {
+                    Grid(scenes, columns = 3, gap = 10.dp) { sc ->
+                        ColorTile(sc.name, sc.colors.map { Color(it) }, selected = playing?.first == sc.rid && sc.rid != null) {
+                            model.recallScene(sc, dynamic = animated)
+                        }
                     }
                 }
             }
 
             // ------------------------------------------------------ animations : des couleurs qui varient doucement
             if (real) {
-                SectionCaption("Animations")
-                Text(
-                    "Les lampes passent lentement d'une couleur à l'autre. C'est le pont qui s'en charge : ça continue téléphone éteint.",
-                    style = MaterialTheme.typography.labelSmall, color = SV.Muted, modifier = Modifier.padding(bottom = 10.dp),
-                )
-                // null = la tuile « ✨ Décrire »
-                val tiles: List<Palette?> = ANIMATIONS + listOf(null)
-                Grid(tiles, columns = 3, gap = 10.dp) { p ->
-                    if (p == null) {
-                        val shape = RoundedCornerShape(18.dp)
-                        Column(
-                            Modifier.fillMaxWidth().height(68.dp).clip(shape).border(1.5.dp, SV.Line, shape).clickable { describing = true },
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(Ic.Sparkle, null, Modifier.size(20.dp), tint = SV.Teal)
-                            Text("Décrire", style = MaterialTheme.typography.labelSmall, color = SV.Teal)
-                        }
-                    } else {
-                        val label = p.name.substringBefore(" (")
-                        ColorTile(label, p.colors(), selected = playing?.second == label) { model.playAnimation(room, members, label, p, speed) }
-                    }
+                Row(Modifier.padding(top = 22.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Animations", style = MaterialTheme.typography.titleMedium, color = SV.Ink, modifier = Modifier.weight(1f))
+                    // Sans scène dans la pièce, le bouton « Organiser » se trouve ici
+                    if (scenes.isEmpty()) Text(
+                        if (organising) "Terminé" else "Organiser", style = MaterialTheme.typography.labelLarge, color = SV.Teal,
+                        modifier = Modifier.clip(CircleShape).clickable { organising = !organising }.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
                 }
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Vitesse", style = MaterialTheme.typography.labelMedium, color = SV.Muted)
-                    Chip("Lente", speed == 0.15) { speed = 0.15 }
-                    Chip("Moyenne", speed == 0.35) { speed = 0.35 }
-                    Chip("Vive", speed == 0.65) { speed = 0.65 }
+                if (organising) {
+                    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).background(SV.Surface).padding(start = 14.dp, end = 2.dp)) {
+                        val list = model.animations
+                        list.forEachIndexed { i, p ->
+                            EditRow(p.name.substringBefore(" ("), p.colors(), i > 0, i < list.size - 1,
+                                onUp = { model.moveAnimation(p, -1) }, onDown = { model.moveAnimation(p, +1) }, onDelete = { model.deleteAnimation(p) })
+                        }
+                    }
+                    Text(
+                        "Rétablir les animations d'origine", style = MaterialTheme.typography.labelLarge, color = SV.Teal,
+                        modifier = Modifier.padding(top = 6.dp).clip(CircleShape).clickable { model.resetAnimations() }.padding(horizontal = 10.dp, vertical = 10.dp),
+                    )
+                } else {
+                    Text(
+                        "Les lampes passent lentement d'une couleur à l'autre. C'est le pont qui s'en charge : ça continue téléphone éteint.",
+                        style = MaterialTheme.typography.labelSmall, color = SV.Muted, modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                    // null = la tuile « ✨ Décrire »
+                    val tiles: List<Palette?> = model.animations + listOf(null)
+                    Grid(tiles, columns = 3, gap = 10.dp) { p ->
+                        if (p == null) {
+                            val shape = RoundedCornerShape(18.dp)
+                            Column(
+                                Modifier.fillMaxWidth().height(68.dp).clip(shape).border(1.5.dp, SV.Line, shape).clickable { describing = true },
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Ic.Sparkle, null, Modifier.size(20.dp), tint = SV.Teal)
+                                Text("Décrire", style = MaterialTheme.typography.labelSmall, color = SV.Teal)
+                            }
+                        } else {
+                            val label = p.name.substringBefore(" (")
+                            ColorTile(label, p.colors(), selected = playing?.second == label) { model.playAnimation(room, members, label, p, speed) }
+                        }
+                    }
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Vitesse", style = MaterialTheme.typography.labelMedium, color = SV.Muted)
+                        Chip("Lente", speed == 0.15) { speed = 0.15 }
+                        Chip("Moyenne", speed == 0.35) { speed = 0.35 }
+                        Chip("Vive", speed == 0.65) { speed = 0.65 }
+                    }
                 }
                 // Ce qui tourne en ce moment, et comment l'arrêter
                 if (model.animBusy || playing != null) {
@@ -238,12 +282,20 @@ fun RoomScreen(model: Model) {
                 }
             }
 
-            // ------------------------------------------------------ accessoires de la pièce
+            // ------------------------------------------------------ accessoires de la pièce (interrupteurs, détecteurs)
             val accessories = model.accessories.filter { it.group == room.id }
-            if (real && accessories.isNotEmpty()) {
-                SectionCaption(if (accessories.size > 1) "${accessories.size} accessoires" else "1 accessoire")
+            // Ceux qu'on peut encore ajouter à cette pièce : tous les autres
+            val others = model.accessories.filter { it.group != room.id }
+            if (real && (accessories.isNotEmpty() || others.isNotEmpty())) {
+                SectionCaption(if (accessories.size > 1) "${accessories.size} accessoires" else if (accessories.size == 1) "1 accessoire" else "Accessoires")
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SV.Surface).padding(horizontal = 14.dp, vertical = 4.dp)) {
                     for (a in accessories) AccessoryRow(model, a, showRoom = false)
+                    if (others.isNotEmpty()) {
+                        Text(
+                            "+ Ajouter un interrupteur à cette pièce", style = MaterialTheme.typography.labelLarge, color = SV.Teal,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { addingAccessory = true }.padding(vertical = 14.dp),
+                        )
+                    }
                 }
             }
 
@@ -263,6 +315,40 @@ fun RoomScreen(model: Model) {
         LampSheet(model, l, room, onColor = { sheetLamp = null; picking = setOf(l.id) }) { sheetLamp = null }
     }
     if (renaming) NameDialog("Nom de la pièce", room.name, { renaming = false }) { model.renameRoom(room, it) }
+    deleteScene?.let { sc ->
+        // Une scène est enregistrée dans le pont : la supprimer l'enlève aussi de l'appli Philips Hue
+        AlertDialog(
+            onDismissRequest = { deleteScene = null },
+            containerColor = SV.Surface,
+            title = { Text("Supprimer « ${sc.name} » ?") },
+            text = { Text("La scène sera effacée du pont : elle disparaîtra aussi de l'appli Philips Hue.", color = SV.Muted) },
+            confirmButton = { TextButton({ model.deleteScene(sc); deleteScene = null }) { Text("Supprimer") } },
+            dismissButton = { TextButton({ deleteScene = null }) { Text("Annuler") } },
+        )
+    }
+    if (addingAccessory) {
+        // Choisir, parmi les accessoires des autres pièces (ou sans pièce), celui qu'on range ici
+        val others = model.accessories.filter { it.group != room.id }
+        AlertDialog(
+            onDismissRequest = { addingAccessory = false },
+            containerColor = SV.Surface,
+            title = { Text("Ajouter à ${room.name}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (a in others) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .clickable { model.moveAccessory(a, room.id); addingAccessory = false }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(a.name, style = MaterialTheme.typography.bodyLarge, color = SV.Ink)
+                            Text(a.group?.let { "Actuellement : ${model.roomName(it)}" } ?: "Sans pièce", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ addingAccessory = false }) { Text("Fermer") } },
+        )
+    }
     if (describing) {
         // Sans clé API Claude, on la demande d'abord (la même que pour « ✨ Décrire » de l'onglet Musique)
         if (!model.hasKey) KeyDialog(model) { if (!model.hasKey) describing = false }
@@ -270,9 +356,32 @@ fun RoomScreen(model: Model) {
     }
 }
 
-/** Les animations proposées d'office : des assortiments de l'appli qui s'y prêtent (retrouvés par leur nom). */
-private val ANIMATIONS: List<Palette> = listOf("Noël", "Feu", "Coucher de soleil", "Océan", "Forêt", "Bonbon", "Tropical", "Néon")
-    .mapNotNull { n -> Palettes.all.firstOrNull { it.name == n } }
+/**
+ * Une ligne du mode « Organiser » : un aperçu des couleurs, le nom, deux flèches et une corbeille.
+ * (Scènes et animations partagent la même ligne.)
+ */
+@Composable
+private fun EditRow(
+    name: String, colors: List<Color>, canUp: Boolean, canDown: Boolean,
+    onUp: () -> Unit, onDown: () -> Unit, onDelete: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(26.dp).clip(CircleShape).then(
+                when {
+                    colors.isEmpty() -> Modifier.background(SV.Raised)
+                    colors.size == 1 -> Modifier.background(colors[0])
+                    else -> Modifier.background(Brush.linearGradient(colors))
+                }
+            ),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(name, style = MaterialTheme.typography.bodyLarge, color = SV.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        IconButton(onClick = onUp, enabled = canUp) { Icon(Icons.Filled.KeyboardArrowUp, "Monter", tint = if (canUp) SV.Teal else SV.Line) }
+        IconButton(onClick = onDown, enabled = canDown) { Icon(Icons.Filled.KeyboardArrowDown, "Descendre", tint = if (canDown) SV.Teal else SV.Line) }
+        IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Supprimer", tint = SV.Muted) }
+    }
+}
 
 @Composable
 private fun SectionCaption(text: String) {
@@ -326,7 +435,7 @@ private fun LampRow(model: Model, l: Lamp, onColor: () -> Unit, onMore: () -> Un
                 )
                 Text(
                     when {
-                        !l.reachable -> "Injoignable (hors tension ?)"
+                        !l.reachable -> "Injoignable"
                         !isOn -> "Éteinte"
                         effect != null -> "${pct(bri)} % · ${FX_NAMES[effect] ?: effect}"
                         else -> "${pct(bri)} %"

@@ -37,7 +37,20 @@ data class HueScene(val id: String, val name: String, val group: String, val rid
  * battery = niveau de pile en % (null si branché) ; group = numéro de sa pièce (null s'il n'est rangé nulle part) ;
  * lastUsed = date du dernier appui, au format du pont (null si inconnue).
  */
-data class Accessory(val rid: String, val name: String, val product: String, val battery: Int?, val group: String?, val lastUsed: String?)
+data class Accessory(
+    val rid: String, val name: String, val product: String, val battery: Int?, val group: String?, val lastUsed: String?,
+    /** Numéro "v1" du capteur (pour programmer ses boutons) et nombre de boutons (4 = interrupteur variateur). */
+    val sensorId: String? = null, val buttons: Int = 0,
+)
+
+/**
+ * Ce que font les boutons d'un interrupteur variateur réglé depuis l'appli.
+ *  - group : numéro de la pièce commandée
+ *  - onAction : bouton I — "on" (rallumer comme avant), "cream" (lumière crème) ou "scene:<numéro de scène>"
+ *  - offAction : bouton O — "off" (éteindre) ou "scene:<numéro de scène>"
+ *  - behaviors : les réglages de l'appli Philips Hue qu'on a mis en pause pour cet interrupteur (à réactiver si on rend la main)
+ */
+data class SwitchConfig(val group: String, val onAction: String = "on", val offAction: String = "off", val behaviors: List<String> = emptyList())
 
 /**
  * Ce que seule l'API "v2" du pont sait dire, lu en une fois :
@@ -46,6 +59,8 @@ data class Accessory(val rid: String, val name: String, val product: String, val
 class V2Info(
     val lightRid: Map<String, String>, val roomRid: Map<String, String>, val fx: Map<String, LampFx>,
     val sceneExtra: Map<String, Pair<String, List<Int>>>, val accessories: List<Accessory>,
+    /** Pour chaque pièce (numéro v1) : TOUTES ses lampes (identifiant v2, fait-elle de la couleur ?, sait-elle varier ?). */
+    val roomLights: Map<String, List<Triple<String, Boolean, Boolean>>> = emptyMap(),
 )
 
 /**
@@ -384,10 +399,13 @@ class HueBridge(val ip: String, var user: String?) {
         // ---- lampes : identifiant v2 et effets
         val lightRid = HashMap<String, String>()
         val fx = HashMap<String, LampFx>()
+        val lightsOfDevice = HashMap<String, ArrayList<Triple<String, Boolean, Boolean>>>()
         for (l in v2List("light")) {
             val v1 = l.optString("id_v1").removePrefix("/lights/")
             if (v1.isBlank()) continue
             lightRid[v1] = l.getString("id")
+            // Appareil propriétaire de la lampe, et capacité couleur : pour reconstituer les lampes de chaque pièce
+            l.optJSONObject("owner")?.optString("rid")?.let { lightsOfDevice.getOrPut(it) { ArrayList() }.add(Triple(l.getString("id"), l.has("color"), l.has("dimming"))) }
             // Deux formes selon l'âge de la lampe : "effects" (classique) ou "effects_v2" (récente)
             val old = l.optJSONObject("effects")
             val new = l.optJSONObject("effects_v2")
@@ -401,13 +419,20 @@ class HueBridge(val ip: String, var user: String?) {
         }
         // ---- pièces : identifiant v2, et à quelle pièce appartient chaque appareil
         val roomRid = HashMap<String, String>()
+        val roomLights = HashMap<String, List<Triple<String, Boolean, Boolean>>>()
         val deviceRoom = HashMap<String, String>()   // identifiant d'appareil → numéro v1 de sa pièce
         for (r in v2List("room")) {
             val v1 = r.optString("id_v1").removePrefix("/groups/")
             if (v1.isBlank()) continue
             roomRid[v1] = r.getString("id")
             val kids = r.optJSONArray("children") ?: JSONArray()
-            for (i in 0 until kids.length()) deviceRoom[kids.getJSONObject(i).optString("rid")] = v1
+            val lights = ArrayList<Triple<String, Boolean, Boolean>>()
+            for (i in 0 until kids.length()) {
+                val dev = kids.getJSONObject(i).optString("rid")
+                deviceRoom[dev] = v1
+                lightsOfDevice[dev]?.let { lights.addAll(it) }
+            }
+            roomLights[v1] = lights
         }
         // ---- scènes : identifiant v2 et couleurs (celles de ses lampes, sinon celles de sa palette)
         val sceneExtra = HashMap<String, Pair<String, List<Int>>>()
@@ -449,9 +474,100 @@ class HueBridge(val ip: String, var user: String?) {
             accessories.add(Accessory(
                 id, dv.optJSONObject("metadata")?.optString("name")?.ifBlank { null } ?: "Accessoire",
                 dv.optJSONObject("product_data")?.optString("product_name") ?: "", battery[id], deviceRoom[id], lastUsed[id],
+                sensorId = dv.optString("id_v1").removePrefix("/sensors/").ifBlank { null }, buttons = types.count { it == "button" },
             ))
         }
-        return V2Info(lightRid, roomRid, fx, sceneExtra, accessories.sortedBy { it.name.lowercase() })
+        return V2Info(lightRid, roomRid, fx, sceneExtra, accessories.sortedBy { it.name.lowercase() }, roomLights)
+    }
+
+    /** Supprime une scène du pont. */
+    fun deleteScene(id: String) = checked(call("DELETE", "/api/$user/scenes/$id"))
+
+    /**
+     * Range un accessoire dans une pièce : une pièce v2 liste ses appareils dans "children".
+     * On le retire de son ancienne pièce (s'il en avait une), puis on l'ajoute à la nouvelle.
+     */
+    fun moveAccessory(deviceRid: String, fromRoomRid: String?, toRoomRid: String) {
+        fun children(room: String): JSONArray =
+            JSONObject(callV2("GET", "/clip/v2/resource/room/$room")).optJSONArray("data")?.optJSONObject(0)?.optJSONArray("children") ?: JSONArray()
+        fun put(room: String, kids: List<JSONObject>) =
+            callV2("PUT", "/clip/v2/resource/room/$room", JSONObject().put("children", JSONArray(kids)))
+        fun list(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
+        val target = list(children(toRoomRid))
+        if (target.none { it.optString("rid") == deviceRid }) {
+            put(toRoomRid, target + JSONObject().put("rid", deviceRid).put("rtype", "device"))
+        }
+        if (fromRoomRid != null && fromRoomRid != toRoomRid) {
+            try { put(fromRoomRid, list(children(fromRoomRid)).filter { it.optString("rid") != deviceRid }) } catch (e: Exception) { }
+        }
+    }
+
+    // ------------------------------------------------------------ boutons d'un interrupteur variateur
+
+    /*
+     * Le pont exécute des "règles" (rules) : « quand tel bouton de tel interrupteur est pressé, envoie tel ordre ».
+     * Un interrupteur variateur Hue signale ses boutons par un code :
+     *   bouton I (marche) 1002 = relâché ; ☀+ 2000 = appuyé, 2001 = maintenu ; ☀− 3000 / 3001 ; bouton O (arrêt) 4002 = relâché.
+     * Nos règles s'appellent « HM<capteur>:… » pour qu'on les retrouve et qu'on les enlève proprement.
+     */
+
+    private fun ruleIds(sensorId: String): List<String> {
+        val all = getObject("/api/$user/rules")
+        return all.keys().asSequence().filter { all.optJSONObject(it)?.optString("name")?.startsWith("HM$sensorId:") == true }.toList()
+    }
+
+    private fun rule(sensorId: String, tag: String, code: Int, group: String, body: JSONObject): JSONObject = JSONObject()
+        .put("name", "HM$sensorId:$tag")
+        .put("conditions", JSONArray()
+            .put(JSONObject().put("address", "/sensors/$sensorId/state/buttonevent").put("operator", "eq").put("value", code.toString()))
+            // "dx" = seulement au moment où l'état vient de changer (sinon la règle se redéclencherait toute seule)
+            .put(JSONObject().put("address", "/sensors/$sensorId/state/lastupdated").put("operator", "dx")))
+        .put("actions", JSONArray().put(JSONObject().put("address", "/groups/$group/action").put("method", "PUT").put("body", body)))
+
+    /**
+     * Prend la main sur un interrupteur : met en pause son réglage de l'appli Philips Hue (réversible),
+     * puis installe nos règles. Renvoie les réglages Philips mis en pause, à garder pour pouvoir les réactiver.
+     */
+    fun applySwitch(a: Accessory, cfg: SwitchConfig): List<String> {
+        val sensor = a.sensorId ?: throw IllegalStateException("cet accessoire n'a pas de boutons programmables")
+        // 1) le réglage fait dans l'appli Philips Hue : on le met en pause (sinon les deux répondraient au même appui)
+        val paused = ArrayList(cfg.behaviors)
+        try {
+            for (b in v2List("behavior_instance")) {
+                if (b.optBoolean("enabled") && b.toString().contains(a.rid)) {
+                    callV2("PUT", "/clip/v2/resource/behavior_instance/${b.getString("id")}", JSONObject().put("enabled", false))
+                    if (b.getString("id") !in paused) paused.add(b.getString("id"))
+                }
+            }
+        } catch (e: Exception) { }
+        // 2) nos anciennes règles pour cet interrupteur, puis les nouvelles
+        for (id in ruleIds(sensor)) try { call("DELETE", "/api/$user/rules/$id") } catch (e: Exception) { }
+        fun action(what: String, fallback: JSONObject): JSONObject = when {
+            what.startsWith("scene:") -> JSONObject().put("scene", what.removePrefix("scene:"))
+            what == "cream" -> JSONObject().put("on", true).put("ct", 400).put("bri", 120)
+            else -> fallback
+        }
+        val rules = listOf(
+            rule(sensor, "on", 1002, cfg.group, action(cfg.onAction, JSONObject().put("on", true))),
+            rule(sensor, "up", 2000, cfg.group, JSONObject().put("bri_inc", 30).put("transitiontime", 9)),
+            rule(sensor, "uph", 2001, cfg.group, JSONObject().put("bri_inc", 56).put("transitiontime", 9)),
+            rule(sensor, "dn", 3000, cfg.group, JSONObject().put("bri_inc", -30).put("transitiontime", 9)),
+            rule(sensor, "dnh", 3001, cfg.group, JSONObject().put("bri_inc", -56).put("transitiontime", 9)),
+            rule(sensor, "off", 4002, cfg.group, action(cfg.offAction, JSONObject().put("on", false))),
+        )
+        for (r in rules) {
+            val first = JSONArray(call("POST", "/api/$user/rules", r)).optJSONObject(0)
+            first?.optJSONObject("error")?.let { throw IllegalStateException(it.optString("description", "règle refusée")) }
+        }
+        return paused
+    }
+
+    /** Rend la main à l'appli Philips Hue : retire nos règles et réactive ses réglages mis en pause. */
+    fun releaseSwitch(a: Accessory, behaviors: List<String>) {
+        a.sensorId?.let { s -> for (id in ruleIds(s)) try { call("DELETE", "/api/$user/rules/$id") } catch (e: Exception) { } }
+        for (b in behaviors) try {
+            callV2("PUT", "/clip/v2/resource/behavior_instance/$b", JSONObject().put("enabled", true))
+        } catch (e: Exception) { }
     }
 
     fun renameAccessory(rid: String, name: String) {
@@ -473,19 +589,22 @@ class HueBridge(val ip: String, var user: String?) {
      * Crée (ou met à jour) dans le pont LA scène d'animation d'une pièce, puis la lance en animation.
      * L'animation tourne ensuite dans le pont : elle continue téléphone éteint.
      *
-     *  - roomRid : identifiant v2 de la pièce ; lights : (identifiant v2 de la lampe, fait-elle de la couleur ?)
+     *  - roomRid : identifiant v2 de la pièce ; lights : TOUTES les lampes de la pièce (identifiant v2, fait-elle
+     *    de la couleur ?) — le pont refuse la scène si la liste ne correspond pas exactement aux lampes de la pièce
      *  - colors : les couleurs de l'animation (ARGB), 2 à 9 ; bri : luminosité en % ; speed : 0 (lent) … 1 (rapide)
      * Une seule scène par pièce, reconnue à son nom « Animation : … » : on la réécrit au lieu d'en empiler.
      * Renvoie l'identifiant v2 de la scène.
      */
-    fun playAnimation(roomRid: String, name: String, lights: List<Pair<String, Boolean>>, colors: List<Int>, bri: Int, speed: Double): String {
+    fun playAnimation(roomRid: String, name: String, lights: List<Triple<String, Boolean, Boolean>>, colors: List<Int>, bri: Int, speed: Double): String {
         val prefix = "Animation : "
         val level = bri.coerceIn(1, 100).toDouble()
         fun xy(c: Int) = Xy.of(c).let { JSONObject().put("xy", JSONObject().put("x", it.first).put("y", it.second)) }
         // Au départ, chaque lampe prend une couleur de la palette, à tour de rôle
         val actions = JSONArray()
-        lights.forEachIndexed { i, (rid, color) ->
-            val a = JSONObject().put("on", JSONObject().put("on", true)).put("dimming", JSONObject().put("brightness", level))
+        lights.forEachIndexed { i, (rid, color, dimmable) ->
+            // Chaque lampe ne reçoit que ce qu'elle sait faire (une prise connectée ne sait qu'allumer)
+            val a = JSONObject().put("on", JSONObject().put("on", true))
+            if (dimmable) a.put("dimming", JSONObject().put("brightness", level))
             if (color) a.put("color", xy(colors[i % colors.size]))
             actions.put(JSONObject().put("target", JSONObject().put("rid", rid).put("rtype", "light")).put("action", a))
         }

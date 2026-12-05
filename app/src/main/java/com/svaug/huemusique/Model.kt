@@ -186,6 +186,13 @@ class Model private constructor(private val app: Context) {
     var roomSeps by mutableStateOf<Map<String, String>>(emptyMap()); private set
     /** Accessoires du pont (interrupteurs, détecteurs…). */
     var accessories by mutableStateOf<List<Accessory>>(emptyList()); private set
+    /** Les animations proposées (modifiables : on peut en retirer, en ajouter par l'IA, changer leur ordre). */
+    var animations by mutableStateOf<List<Palette>>(emptyList()); private set
+    /** Ordre des scènes choisi par l'utilisateur (numéros de scènes ; les autres suivent par ordre alphabétique). */
+    var sceneOrder by mutableStateOf<List<String>>(emptyList()); private set
+    /** Interrupteurs réglés depuis l'appli : identifiant de l'accessoire → ce que font ses boutons. */
+    var switches by mutableStateOf<Map<String, SwitchConfig>>(emptyMap()); private set
+    var switchBusy by mutableStateOf(false); private set
     /** Animation en cours par pièce : numéro de pièce → (identifiant v2 de la scène animée, nom affiché). */
     val animating = mutableStateMapOf<String, Pair<String, String>>()
     var animBusy by mutableStateOf(false); private set
@@ -236,6 +243,16 @@ class Model private constructor(private val app: Context) {
         hasKey = Ai.key(app).isNotBlank()
         myAmbiances = loadAmbiances()
         roomOrder = (prefs.getString("roomOrder", "") ?: "").split(",").filter { it.isNotBlank() }
+        sceneOrder = (prefs.getString("sceneOrder", "") ?: "").split(",").filter { it.isNotBlank() }
+        animations = loadAnimations()
+        switches = runCatching {
+            val j = JSONObject(prefs.getString("switches", "{}") ?: "{}")
+            j.keys().asSequence().associateWith { k ->
+                val c = j.getJSONObject(k)
+                val b = c.optJSONArray("behaviors") ?: JSONArray()
+                SwitchConfig(c.optString("group"), c.optString("on", "on"), c.optString("off", "off"), (0 until b.length()).map { b.getString(it) })
+            }
+        }.getOrDefault(emptyMap())
         roomSeps = runCatching {
             val j = JSONObject(prefs.getString("roomSeps", "{}") ?: "{}")
             j.keys().asSequence().associateWith { j.optString(it) }
@@ -913,7 +930,8 @@ class Model private constructor(private val app: Context) {
         val br = bridge ?: return
         val info = v2
         val roomRid = info?.roomRid?.get(room.id)
-        val lights = members.filter { it.reachable }.mapNotNull { l -> info?.lightRid?.get(l.id)?.let { it to l.color } }
+        // TOUTES les lampes de la pièce, même injoignables : le pont refuse une scène qui n'en vise qu'une partie
+        val lights = info?.roomLights?.get(room.id).orEmpty()
         if (roomRid == null || lights.isEmpty()) return say("Animation impossible ici : le pont n'a pas donné les informations de la pièce.")
         val colors = palette.hues.indices.map { android.graphics.Color.HSVToColor(floatArrayOf(palette.hues[it].toFloat(), palette.sats[it] / 254f, 1f)) }
         // On garde la luminosité de la pièce si elle est allumée, sinon 70 %
@@ -956,13 +974,140 @@ class Model private constructor(private val app: Context) {
                     if (p == null) { animBusy = false; say(r.message) }
                     else {
                         say(r.message)
-                        playAnimation(room, members, p.name.removePrefix("✨ "), p)
+                        // L'animation inventée devient une tuile (en tête), qu'on pourra relancer ou supprimer
+                        val kept = Palette(p.name.removePrefix("✨ ").take(18), p.hues, p.sats)
+                        storeAnimations(listOf(kept) + animations.filter { it.name != kept.name })
+                        playAnimation(room, members, kept.name, kept)
                     }
                 }
             } catch (e: Exception) {
                 ui.post { animBusy = false; say(e.message ?: "L'IA n'a pas répondu.") }
             }
         }.start()
+    }
+
+    // ------------------------------------------------------------------ scènes et animations : ordre, suppression
+
+    /** Les scènes d'une pièce, dans l'ordre choisi (celles jamais déplacées suivent, par ordre alphabétique). */
+    fun scenesOf(group: String): List<HueScene> {
+        val rank = sceneOrder.withIndex().associate { it.value to it.index }
+        return scenes.filter { it.group == group }.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+    }
+
+    fun moveScene(sc: HueScene, delta: Int) {
+        val ids = scenesOf(sc.group).map { it.id }.toMutableList()
+        val i = ids.indexOf(sc.id)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= ids.size) return
+        ids[i] = ids[j]
+        ids[j] = sc.id
+        // On garde l'ordre des autres pièces, et on remplace celui de cette pièce
+        val others = sceneOrder.filter { id -> scenes.none { it.id == id && it.group == sc.group } }
+        sceneOrder = others + ids
+        prefs.edit().putString("sceneOrder", sceneOrder.joinToString(",")).apply()
+    }
+
+    /** Supprime une scène DU PONT (elle disparaît aussi de l'appli Philips Hue). */
+    fun deleteScene(sc: HueScene) {
+        val br = bridge ?: return
+        scenes = scenes.filter { it.id != sc.id }
+        io.execute {
+            try { br.deleteScene(sc.id) } catch (e: Exception) { ui.post { say("Suppression refusée : ${e.message ?: "erreur"}"); extrasAt = 0L; loadLights() } }
+        }
+    }
+
+    /** Les animations d'origine : des assortiments de l'appli qui s'y prêtent (retrouvés par leur nom). */
+    private fun defaultAnimations(): List<Palette> =
+        listOf("Noël", "Feu", "Coucher de soleil", "Océan", "Forêt", "Bonbon", "Tropical", "Néon")
+            .mapNotNull { n -> Palettes.all.firstOrNull { it.name == n } }
+
+    private fun loadAnimations(): List<Palette> {
+        val txt = prefs.getString("animations", null) ?: return defaultAnimations()
+        return runCatching {
+            val arr = JSONArray(txt)
+            (0 until arr.length()).map { i ->
+                val j = arr.getJSONObject(i)
+                val h = j.getJSONArray("hues")
+                val sa = j.getJSONArray("sats")
+                Palette(j.getString("name"), IntArray(h.length()) { h.getInt(it) }, IntArray(sa.length()) { sa.getInt(it) })
+            }
+        }.getOrDefault(defaultAnimations())
+    }
+
+    private fun storeAnimations(list: List<Palette>) {
+        animations = list
+        val arr = JSONArray()
+        for (p in list) arr.put(JSONObject().put("name", p.name).put("hues", JSONArray(p.hues.toList())).put("sats", JSONArray(p.sats.toList())))
+        prefs.edit().putString("animations", arr.toString()).apply()
+    }
+
+    fun moveAnimation(p: Palette, delta: Int) {
+        val list = animations.toMutableList()
+        val i = list.indexOf(p)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= list.size) return
+        list[i] = list[j]
+        list[j] = p
+        storeAnimations(list)
+    }
+
+    fun deleteAnimation(p: Palette) = storeAnimations(animations.filter { it !== p })
+
+    fun resetAnimations() = storeAnimations(defaultAnimations())
+
+    // ------------------------------------------------------------------ accessoires : pièce, boutons
+
+    /** Range un accessoire dans une pièce. */
+    fun moveAccessory(a: Accessory, toGroup: String) {
+        val br = bridge ?: return
+        val info = v2
+        val to = info?.roomRid?.get(toGroup) ?: return say("Le pont n'a pas donné les informations de cette pièce.")
+        val from = a.group?.let { info?.roomRid?.get(it) }
+        accessories = accessories.map { if (it.rid == a.rid) it.copy(group = toGroup) else it }
+        io.execute {
+            try { br.moveAccessory(a.rid, from, to) } catch (e: Exception) {
+                ui.post { say("Rangement refusé : ${e.message ?: "erreur"}"); extrasAt = 0L; loadLights() }
+            }
+        }
+    }
+
+    private fun storeSwitches(map: Map<String, SwitchConfig>) {
+        switches = map
+        val j = JSONObject()
+        for ((k, c) in map) j.put(k, JSONObject().put("group", c.group).put("on", c.onAction).put("off", c.offAction).put("behaviors", JSONArray(c.behaviors)))
+        prefs.edit().putString("switches", j.toString()).apply()
+    }
+
+    /**
+     * Enregistre dans le pont ce que font les boutons d'un interrupteur. Le réglage fait dans l'appli
+     * Philips Hue est mis en pause (pas effacé) : « Rendre la main » le rétablit.
+     */
+    fun applySwitch(a: Accessory, cfg: SwitchConfig) {
+        val br = bridge ?: return
+        switchBusy = true
+        // Les réglages Philips déjà mis en pause lors d'un enregistrement précédent restent à réactiver plus tard
+        val previous = switches[a.rid]?.behaviors.orEmpty()
+        io.execute {
+            try {
+                val paused = br.applySwitch(a, cfg.copy(behaviors = previous))
+                ui.post {
+                    switchBusy = false
+                    storeSwitches(switches + (a.rid to cfg.copy(behaviors = paused)))
+                    say("Interrupteur réglé. Essaie ses boutons.")
+                }
+            } catch (e: Exception) {
+                ui.post { switchBusy = false; say("Le pont a refusé : ${e.message ?: "erreur"}") }
+            }
+        }
+    }
+
+    /** Rend la main à l'appli Philips Hue pour cet interrupteur. */
+    fun releaseSwitch(a: Accessory) {
+        val br = bridge ?: return
+        val cfg = switches[a.rid] ?: return
+        storeSwitches(switches - a.rid)
+        io.execute { try { br.releaseSwitch(a, cfg.behaviors) } catch (e: Exception) { } }
+        say("L'interrupteur reprend son réglage de l'appli Philips Hue.")
     }
 
     fun renameAccessory(a: Accessory, name: String) {
