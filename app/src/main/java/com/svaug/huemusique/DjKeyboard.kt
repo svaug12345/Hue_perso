@@ -127,13 +127,24 @@ object DjKeys {
         // Une touche tenue se « répète » toute seule : on ignore ces répétitions (mais on les consomme)
         val first = down && e.repeatCount == 0
 
+        // Le nom Android de la touche (« KEYCODE_NUMPAD_7 » → « NUMPAD 7 ») ; pour les lettres, l'écran dessiné fait foi
+        val name = KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_").replace('_', ' ')
+        return press(model, sc, down, first, name)
+    }
+
+    /** Le modèle de l'appli, renseigné par l'onglet DJ : sert aux touches dessinées à l'écran. */
+    var model: Model? = null
+
+    /** Une touche DESSINÉE à l'écran vient d'être touchée (ou relâchée) : même effet que la vraie touche du clavier. */
+    fun touch(sc: Int, down: Boolean, name: String) {
+        press(model ?: return, sc, down, down, name)
+    }
+
+    /** Le cœur : applique l'effet de la touche à la position sc (venue du clavier ou de l'écran). */
+    private fun press(model: Model, sc: Int, down: Boolean, first: Boolean, name: String): Boolean {
         // ---- pour l'affichage : quelle touche, et ce qu'elle fait (même si elle ne fait rien : ça aide à comprendre)
         if (down) pressed[sc] = true else pressed.remove(sc)
-        if (first) {
-            // Le nom Android de la touche (« KEYCODE_NUMPAD_7 » → « NUMPAD 7 ») ; pour les lettres, l'écran dessiné fait foi
-            val name = KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_").replace('_', ' ')
-            last = effectOf(sc)?.let { "$name → $it" } ?: "$name : pas d'effet (position $sc)"
-        }
+        if (first) last = effectOf(sc)?.let { "$name → $it" } ?: "$name : pas d'effet (position $sc)"
 
         // ---- touches à maintenir : actives tant que la touche est enfoncée
         when (sc) {

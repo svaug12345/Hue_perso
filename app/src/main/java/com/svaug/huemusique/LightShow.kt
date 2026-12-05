@@ -132,6 +132,12 @@ class LightShow(
     private val stream: HueStream? = null,
     /** Numéros des lampes qui ne font que du blanc : elles dansent aussi, mais tamisées (voir whiteLamps). */
     private val whiteIds: Set<String> = emptySet(),
+    /**
+     * Mode classique : numéro d'un GROUPE du pont qui contient toutes les lampes qui dansent (null = pas de groupe).
+     * Un ordre envoyé au groupe part vers toutes ses lampes en même temps : c'est ce qui permet un flash, un noir
+     * ou un stroboscope vraiment simultanés, au lieu d'allumer les lampes une par une (10 ordres par seconde).
+     */
+    private val groupId: String? = null,
 ) {
     /** Mode fluide : permet des effets beaucoup plus rapides (vrai stroboscope). */
     private val fast = stream != null
@@ -170,12 +176,14 @@ class LightShow(
         var white = false    // lampe "blanc seulement" : on lui envoie une température de blanc, pas une couleur
         var ct = 366         // température de blanc voulue (mired : 153 froid … 500 chaud)
         var sentCt = -1
+        var sentOff = false  // la lampe a reçu l'ordre de s'éteindre (mode classique) : il faudra la rallumer
         var sentHue = -1
         var sentSat = -1
         var sentBri = -1
 
         /** Assez différent de ce que la lampe affiche déjà pour valoir une requête ? */
         fun changed(): Boolean {
+            if (off) return !sentOff          // on la veut éteinte : à envoyer seulement si ce n'est pas déjà fait
             if (sentBri < 0) return true
             // Seuils larges : les blanches ne doivent pas voler les envois (10 par seconde) aux lampes couleur
             if (white) return abs(bri - sentBri) > 10 || abs(ct - sentCt) > 30
@@ -186,7 +194,14 @@ class LightShow(
 
         fun toJson(): JSONObject {
             val j = JSONObject()
-            if (sentBri < 0) j.put("on", true)   // on allume seulement au premier envoi
+            if (off) {
+                // Vrai noir : on éteint la lampe (et on note qu'il faudra la rallumer : sentBri = -1)
+                j.put("on", false).put("transitiontime", 0)
+                sentOff = true; sentBri = -1; urgent = false
+                return j
+            }
+            sentOff = false
+            if (sentBri < 0) j.put("on", true)   // on allume seulement au premier envoi (ou après un noir)
             if (white) {
                 // Une lampe blanche ne comprend ni teinte ni saturation : luminosité + température de blanc
                 j.put("bri", bri).put("ct", ct).put("transitiontime", tt)
@@ -419,15 +434,19 @@ class LightShow(
             val t = targets[i]
             t.hue = degToHue(if (d.keyHue2 >= 0f && i % 2 == 1) d.keyHue2 else d.keyHue); t.sat = 254
         }
+        // Phase d'un effet qui clignote (strobo, cœur) : chaque bascule compte comme un changement de commande,
+        // pour que l'ordre parte tout de suite et, en classique, vers tout le groupe à la fois
+        var pulse = false
         when {
             d.black -> for (t in targets) { t.off = true; t.bri = 1; t.tt = 0 }
             // Flash : touche maintenue, ou téléphone secoué
             d.flash || now < d.shakeUntil -> for (t in targets) { t.hue = white; t.sat = 0; t.bri = 254; t.tt = 0 }
             d.strobe -> {
-                // En fluide : 6 flashs/s, allumé 80 ms puis éteint 80 ms. Le pont ne relaie les ordres aux lampes
-                // que 25 fois par seconde (toutes les 40 ms) : un flash plus court risquait de tomber entre deux envois
-                // et la lampe n'avait pas le temps d'atteindre sa pleine puissance. En classique : ~2,5/s (limite du pont).
-                val lit = if (fast) now % 160 < 80 else now % 400 < 160
+                // En fluide : 12,5 flashs/s (40 ms allumé, 40 ms éteint), calé sur le rythme du pont qui relaie
+                // 25 ordres par seconde aux lampes. En classique : ~3 flashs/s, mais envoyés au GROUPE, donc
+                // toutes les lampes clignotent ensemble (voir sendLoop).
+                val lit = if (fast) now % 80 < 40 else now % 300 < 150
+                pulse = lit
                 for (t in targets) {
                     t.hue = white; t.sat = 0; t.tt = 0
                     t.bri = if (lit) 254 else 1
@@ -460,6 +479,7 @@ class LightShow(
                 val period = (beatMs * 2).coerceIn(700L, 1800L)
                 val ph = (now % period).toFloat() / period
                 val lit = ph < 0.13f || (ph > 0.24f && ph < 0.37f)
+                pulse = lit
                 for (t in targets) {
                     t.hue = degToHue(350f); t.sat = 254; t.tt = if (lit) 0 else 2
                     t.bri = if (lit) 254 else 18
@@ -511,14 +531,14 @@ class LightShow(
         // Au-delà de 31 lampes on reboucle (un entier n'a que 32 bits) : largement assez pour une maison.
         if (d.solo != 0) for (i in 0 until n) {
             val t = targets[i]
-            if ((d.solo shr (i % 31)) and 1 == 0) { t.off = fast; t.bri = 1; t.tt = 0 }
+            if ((d.solo shr (i % 31)) and 1 == 0) { t.off = true; t.bri = 1; t.tt = 0 }
             else if (!d.black) { t.bri = 254; t.off = false; t.tt = 0 }   // bien visible : la lampe jouée s'allume plein pot
         }
         // Une commande DJ vient de changer : toutes les lampes passent en priorité.
         // On résume l'état des commandes en un seul nombre ; s'il change, c'est qu'une commande a bougé.
         val sig = java.util.Objects.hash(
             d.solo, d.black, d.flash || now < d.shakeUntil, d.strobe, d.touching, d.touching2, d.wave, d.lockHue >= 0f,
-            d.rainbow, d.storm, d.heart, d.siren, d.keyHue, d.keyHue2, now < d.hitUntil, impact,
+            d.rainbow, d.storm, d.heart, d.siren, d.keyHue, d.keyHue2, now < d.hitUntil, impact, pulse,
         )
         if (sig != lastDjSig) {
             lastDjSig = sig
@@ -573,8 +593,49 @@ class LightShow(
                 val t0 = System.currentTimeMillis()
                 var idx = -1
                 var body: JSONObject? = null
+                var groupBody: JSONObject? = null
                 synchronized(lock) {
                     val n = targets.size
+                    // ---- D'abord : peut-on tout dire en UN SEUL ordre au groupe ? (toutes les lampes réagissent ensemble)
+                    if (groupId != null && n > 1) {
+                        val a = targets[0]
+                        var same = true; var urgent = false
+                        var needOff = 0; var needOn = 0; var wantOff = 0
+                        for (t in targets) {
+                            if (t.hue != a.hue || t.sat != a.sat || t.bri != a.bri || t.off != a.off) same = false
+                            if (t.urgent) urgent = true
+                            if (t.off) wantOff++
+                            if (t.off && !t.sentOff) needOff++
+                            if (!t.off && t.sentOff) needOn++
+                        }
+                        when {
+                            // Toutes les lampes veulent la même chose et c'est pressé (flash, noir, strobo, impact, couleur…)
+                            same && urgent -> {
+                                val g = JSONObject()
+                                if (a.off) {
+                                    g.put("on", false).put("transitiontime", 0)
+                                    for (t in targets) { t.sentOff = true; t.sentBri = -1; t.urgent = false }
+                                } else {
+                                    if (targets.any { it.sentBri < 0 }) g.put("on", true)
+                                    g.put("hue", a.hue).put("sat", a.sat).put("bri", a.bri).put("transitiontime", 0)
+                                    for (t in targets) { t.sentHue = a.hue; t.sentSat = a.sat; t.sentBri = a.bri; t.sentOff = false; t.urgent = false }
+                                }
+                                groupBody = g
+                            }
+                            // Plusieurs lampes à éteindre (solo) : on éteint tout le groupe d'un coup ; les lampes à garder
+                            // sont alors « à rallumer » et repartent dans les envois suivants, une par une
+                            needOff >= 3 -> {
+                                groupBody = JSONObject().put("on", false).put("transitiontime", 0)
+                                for (t in targets) { t.sentOff = true; t.sentBri = -1 }
+                            }
+                            // Fin d'un noir : on rallume tout le groupe d'un coup, les couleurs s'affinent ensuite lampe par lampe
+                            needOn >= 3 && wantOff == 0 -> {
+                                groupBody = JSONObject().put("on", true).put("bri", a.bri).put("transitiontime", 0)
+                                for (t in targets) { t.sentOff = false; t.sentBri = a.bri }
+                            }
+                        }
+                    }
+                    if (groupBody == null) {
                     for (k in 0 until n) {
                         val i = (rr + k) % n
                         if (targets[i].urgent) { idx = i; break }
@@ -587,13 +648,18 @@ class LightShow(
                         body = targets[idx].toJson()
                         rr = idx + 1
                     }
+                    }
                 }
                 val bd = body
-                if (bd != null) {
+                val gb = groupBody
+                if (gb != null && groupId != null) {
+                    try { bridge.setGroup(groupId, gb) } catch (e: Exception) { }
+                } else if (bd != null) {
                     // Une requête perdue n'est pas grave : la suivante corrigera
                     try { bridge.setState(ids[idx], bd) } catch (e: Exception) { }
                 }
-                val wait = 1000L / REQ_PER_SEC - (System.currentTimeMillis() - t0)
+                // Un ordre de groupe pèse plus lourd pour le pont : on lui laisse 150 ms au lieu de 100
+                val wait = (if (gb != null) 150L else 1000L / REQ_PER_SEC) - (System.currentTimeMillis() - t0)
                 if (wait > 0) Thread.sleep(wait)
             }
         } catch (e: InterruptedException) {

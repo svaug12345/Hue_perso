@@ -150,7 +150,9 @@ object ShowEngine {
             val classicIds = if (ids.isEmpty() && area != null) area.lightIds else ids
             // Quelles lampes ne font que du blanc ? Elles danseront aussi, mais tamisées (voir LightShow.whiteLamps)
             val whites = try { br.lamps().filter { !it.color }.map { it.id }.toSet() } catch (e: Exception) { emptySet() }
-            val s = LightShow(br, classicIds, st, whites)
+            // Mode classique : un groupe du pont avec les lampes qui dansent, pour les ordres simultanés (flash, noir, strobo…)
+            val gid = if (st == null && classicIds.size > 1) try { br.danceGroup(classicIds) } catch (e: Exception) { null } else null
+            val s = LightShow(br, classicIds, st, whites, gid)
             s.onStreamError = { msg -> onError?.invoke(msg); stop(app) }
             s.mode = mode
             s.palette = palette

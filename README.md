@@ -7,6 +7,14 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.9.0 — réactivité et synchronisation
+Retour du 5 déc. : latence, Entrée pas simultanée, strobo lent, solo qui s'éteint lampe par lampe. Cause principale : en **mode classique**, le moteur envoyait une lampe à la fois (10 ordres/s), donc 8 lampes = presque 1 s pour toutes les changer.
+- **Ordres de groupe en mode classique** : au lancement, l'appli crée/actualise un groupe technique du pont « Hue Musique danse » (`HueBridge.danceGroup`, type LightGroup, invisible dans l'appli Philips Hue). Quand toutes les lampes doivent faire la même chose en urgence (flash, noir, strobo, impact, flash de couleur), `LightShow.sendLoop` envoie UN ordre au groupe : toutes réagissent ensemble.
+- **Vrai noir en classique** : les lampes sont éteintes (`on:false`) au lieu de rester à 1 % ; solo : tout le groupe s'éteint d'un coup puis la lampe jouée se rallume ; fin de noir : rallumage groupé.
+- **Strobo** : 12,5 flashs/s en fluide (40/40 ms) ; ~3/s en classique mais synchronisé (ordres de groupe).
+- **Touches de la vue Clavier jouables au doigt** (`DjKeys.touch`).
+- À vérifier sur place : débit accepté par le pont pour les ordres de groupe (150 ms entre deux) ; la variante « Hue essai » a ses propres réglages, penser à y choisir la zone de divertissement pour le mode fluide.
+
 ## Nouveautés v3.8.0 — DJ au clavier, retours du premier essai (le clavier MX Keys S fonctionne)
 - **Touches de couleur** : appui bref = flash franc de la couleur (180 ms, `Dj.hitHue/hitUntil`) ; touche tenue = les lampes prennent la teinte **en gardant le rythme** (`Dj.keyHue/keyHue2` n'imposent que la teinte, plus la luminosité).
 - **Entrée = Impact** : toutes les lampes claquent ensemble (éclat blanc de 60 ms puis une couleur au hasard) et retombent en 0,5 s (`Dj.impactAt/impactHue`). Le tempo passe sur **Tab**.

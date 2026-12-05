@@ -83,6 +83,7 @@ fun DjScreen(model: Model, act: MainActivity) {
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         model.djVisible = true   // le clavier d'ordinateur pilote les lampes tant qu'on est ici
+        DjKeys.model = model
         onDispose { view.keepScreenOn = false; model.djVisible = false; DjKeys.clear() }
     }
 
@@ -381,7 +382,7 @@ private fun KeyboardPanel(onClose: () -> Unit) {
         // ---- dernière touche reçue
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(SV.Surface).padding(16.dp)) {
             Text(
-                DjKeys.last ?: "Appuie sur une touche du clavier : elle s'allume ici et son effet s'affiche.",
+                DjKeys.last ?: "Appuie sur une touche du clavier, ou touche-la ici au doigt : elle s'allume et son effet s'affiche.",
                 style = MaterialTheme.typography.titleMedium, color = if (DjKeys.last != null) SV.Ink else SV.Muted,
             )
         }
@@ -454,7 +455,16 @@ private fun KeyCap(key: String, what: String?, sc: Int, color: Color, modifier: 
     Column(
         modifier.height(if (tall) 54.dp else 40.dp).clip(RoundedCornerShape(10.dp))
             .background(if (down) SV.Teal else color)
-            .then(if (down) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier),
+            .then(if (down) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)
+            // La touche dessinée se joue aussi au doigt : effet tant que le doigt reste posé, comme sur le vrai clavier
+            .pointerInput(sc) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    DjKeys.touch(sc, true, key)
+                    waitForUpOrCancellation()
+                    DjKeys.touch(sc, false, key)
+                }
+            },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Text(key, style = MaterialTheme.typography.labelMedium, color = if (down) SV.OnTeal else SV.Ink, maxLines = 1)

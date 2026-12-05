@@ -491,6 +491,25 @@ class HueBridge(val ip: String, var user: String?) {
         return out
     }
 
+    /**
+     * Le groupe « Hue Musique danse » : un groupe technique du pont (type LightGroup, invisible dans l'appli Philips Hue)
+     * qui contient exactement les lampes qui dansent. Créé une fois, puis mis à jour à chaque lancement.
+     * Renvoie son numéro, ou null si le pont refuse. Sert à envoyer UN ordre à toutes les lampes en même temps.
+     */
+    fun danceGroup(ids: List<String>): String? {
+        val lights = JSONArray(ids)
+        val all = getObject("/api/$user/groups")
+        for (id in all.keys()) {
+            val g = all.getJSONObject(id)
+            if (g.optString("type") == "LightGroup" && g.optString("name") == "Hue Musique danse") {
+                call("PUT", "/api/$user/groups/$id", JSONObject().put("lights", lights))
+                return id
+            }
+        }
+        val txt = call("POST", "/api/$user/groups", JSONObject().put("name", "Hue Musique danse").put("type", "LightGroup").put("lights", lights))
+        return JSONArray(txt).optJSONObject(0)?.optJSONObject("success")?.optString("id")?.takeIf { it.isNotBlank() }
+    }
+
     /** Commande pour toute une pièce d'un coup ("0" = toutes les lampes de la maison). */
     fun setGroup(id: String, action: JSONObject) {
         call("PUT", "/api/$user/groups/$id/action", action)
