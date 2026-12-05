@@ -7,6 +7,10 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.7.1
+- Publication : le robot envoie désormais sur la piste **Test interne** de Google Play (pas de validation, disponible en général en quelques minutes) au lieu du test fermé. Pour pousser une version au test fermé : Play Console → Tests internes → « Promouvoir la release ». Réglable par la variable `PLAY_TRACK` du dépôt (`internal`, `alpha`, `production`).
+- Aucun changement dans l'appli.
+
 ## Nouveautés v3.7.0
 - **DJ au clavier d'ordinateur** (Bluetooth, ex. Logitech MX Keys S) : rien à régler, il suffit que le clavier soit appairé au téléphone et que l'onglet DJ soit ouvert. Bouton « Clavier » dans l'onglet DJ = aide-mémoire.
   - pavé numérique : 7 Flash · 8 Strobo · 9 Noir · 4 Vague · 5 Arc-en-ciel · 6 Éclairs · 1 Cœur · 2 Sirène · 0 Flash · Entrée = tempo · + / − = luminosité · point = tout relâcher

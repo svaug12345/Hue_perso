@@ -1,7 +1,7 @@
 # Compile l'APK (installation directe) et l'AAB (format exigé par Google Play) sur les serveurs
 # GitHub à chaque push, puis les publie dans "Releases".
 # Si le secret PLAY_SERVICE_ACCOUNT_JSON existe, l'AAB est AUSSI envoyé tout seul sur Google Play
-# (canal de test fermé par défaut), avec les notes de version de play-store/whatsnew/.
+# (canal de test interne par défaut), avec les notes de version de play-store/whatsnew/.
 name: Build APK
 
 on:
@@ -87,7 +87,9 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.svaug.huemusique
           releaseFiles: HueMusique-*-GooglePlay.aab
-          # "alpha" = test fermé ; mettre "production" (variable PLAY_TRACK du dépôt) une fois l'accès obtenu
-          track: ${{ vars.PLAY_TRACK || 'alpha' }}
+          # "internal" = test interne : pas de validation Google, la version arrive en général en quelques minutes.
+          # Pour l'envoyer aussi aux testeurs du test fermé : Play Console → Tests internes → « Promouvoir la release ».
+          # Autres valeurs possibles (variable PLAY_TRACK du dépôt) : "alpha" = test fermé, "production" = public.
+          track: ${{ vars.PLAY_TRACK || 'internal' }}
           status: completed
           whatsNewDirectory: play-store/whatsnew
