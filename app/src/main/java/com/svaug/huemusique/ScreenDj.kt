@@ -168,10 +168,16 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
                     if (model.bpm > 0) "${model.bpm} BPM" else "… BPM",
                     style = MaterialTheme.typography.headlineSmall, color = SV.Ink,
                 )
-                Text(
-                    if (model.fluid) "Mode fluide" else "Mode classique",
-                    style = MaterialTheme.typography.labelSmall, color = SV.Muted,
-                )
+                if (model.fluid) {
+                    Text("Mode fluide", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
+                } else {
+                    // En classique le pont n'accepte que quelques ordres par seconde : on le dit, et on mène au réglage
+                    Text(
+                        "Mode classique : réactions lentes. Touche ici pour choisir une zone (mode fluide).",
+                        style = MaterialTheme.typography.labelSmall, color = SV.Warm,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { model.showLamps = true },
+                    )
+                }
             }
             Chip("Arrêter", false) { model.stop(act) }
         }

@@ -188,7 +188,11 @@ class LightShow(
     /** Couleur de chaque lampe (12 au plus), pour dessiner la scène à l'écran. Noir = lampe éteinte. */
     @Volatile var screenColors: IntArray = IntArray(0)
 
-    companion object { const val REQ_PER_SEC = 10 }
+    // 8 ordres par seconde au lieu de 10 : au-delà, le pont met les ordres en file d'attente et les exécute
+    // avec plusieurs secondes de retard (l'« effet mémoire » : les lampes rejouent des ordres périmés).
+    companion object { const val REQ_PER_SEC = 8 }
+    /** Instant du dernier ordre de groupe : le pont n'en digère qu'environ deux par seconde. */
+    private var lastGroupAt = 0L
 
     /** Ce qu'on VEUT pour une lampe, et ce qu'on lui a vraiment ENVOYÉ en dernier. */
     private class Target {
@@ -491,7 +495,8 @@ class LightShow(
                 // En fluide : 12,5 flashs/s (40 ms allumé, 40 ms éteint), calé sur le rythme du pont qui relaie
                 // 25 ordres par seconde aux lampes. En classique : ~3 flashs/s, mais envoyés au GROUPE, donc
                 // toutes les lampes clignotent ensemble (voir sendLoop).
-                val lit = if (fast) now % 80 < 40 else now % 300 < 150
+                // En classique : un flash par seconde seulement. Plus vite, le pont empile les ordres et les rejoue en retard.
+                val lit = if (fast) now % 80 < 40 else now % 1000 < 500
                 pulse = lit
                 for (t in targets) {
                     t.hue = white; t.sat = 0; t.tt = 0
@@ -655,6 +660,7 @@ class LightShow(
                 var idx = -1
                 var body: JSONObject? = null
                 var groupBody: JSONObject? = null
+                var hold = false
                 synchronized(lock) {
                     val n = targets.size
                     // ---- D'abord : peut-on tout dire en UN SEUL ordre au groupe ? (toutes les lampes réagissent ensemble)
@@ -669,7 +675,12 @@ class LightShow(
                             if (t.off && !t.sentOff) needOff++
                             if (!t.off && t.sentOff) needOn++
                         }
+                        // Pas plus d'un ordre de groupe toutes les 500 ms
+                        val groupOk = t0 - lastGroupAt >= 500
                         when {
+                            // Trop tôt pour un nouvel ordre de groupe : on patiente quelques dizaines de millisecondes
+                            // plutôt que d'envoyer les lampes une par une (elles ne seraient plus ensemble)
+                            same && urgent && !groupOk -> hold = true
                             // Toutes les lampes veulent la même chose et c'est pressé (flash, noir, strobo, impact, couleur…)
                             same && urgent -> {
                                 val g = JSONObject()
@@ -685,18 +696,18 @@ class LightShow(
                             }
                             // Plusieurs lampes à éteindre (solo) : on éteint tout le groupe d'un coup ; les lampes à garder
                             // sont alors « à rallumer » et repartent dans les envois suivants, une par une
-                            needOff >= 3 -> {
+                            needOff >= 3 && groupOk -> {
                                 groupBody = JSONObject().put("on", false).put("transitiontime", 0)
                                 for (t in targets) { t.sentOff = true; t.sentBri = -1 }
                             }
                             // Fin d'un noir : on rallume tout le groupe d'un coup, les couleurs s'affinent ensuite lampe par lampe
-                            needOn >= 3 && wantOff == 0 -> {
+                            needOn >= 3 && wantOff == 0 && groupOk -> {
                                 groupBody = JSONObject().put("on", true).put("bri", a.bri).put("transitiontime", 0)
                                 for (t in targets) { t.sentOff = false; t.sentBri = a.bri }
                             }
                         }
                     }
-                    if (groupBody == null) {
+                    if (groupBody == null && !hold) {
                     for (k in 0 until n) {
                         val i = (rr + k) % n
                         if (targets[i].urgent) { idx = i; break }
@@ -714,13 +725,19 @@ class LightShow(
                 val bd = body
                 val gb = groupBody
                 if (gb != null && groupId != null) {
+                    lastGroupAt = t0
                     try { bridge.setGroup(groupId, gb) } catch (e: Exception) { }
                 } else if (bd != null) {
                     // Une requête perdue n'est pas grave : la suivante corrigera
                     try { bridge.setState(ids[idx], bd) } catch (e: Exception) { }
                 }
-                // Un ordre de groupe pèse plus lourd pour le pont : on lui laisse 150 ms au lieu de 100
-                val wait = (if (gb != null) 150L else 1000L / REQ_PER_SEC) - (System.currentTimeMillis() - t0)
+                // Le pont a mis longtemps à répondre ? C'est qu'il est débordé : on lui laisse souffler d'autant
+                // (au plus 600 ms). Mieux vaut sauter des ordres que les voir arriver avec 4 secondes de retard.
+                val took = System.currentTimeMillis() - t0
+                if (took > 200) Thread.sleep(took.coerceAtMost(600))
+                if (hold) { Thread.sleep(40); continue }
+                // Un ordre de groupe pèse plus lourd pour le pont : on lui laisse 200 ms
+                val wait = (if (gb != null) 200L else 1000L / REQ_PER_SEC) - (System.currentTimeMillis() - t0)
                 if (wait > 0) Thread.sleep(wait)
             }
         } catch (e: InterruptedException) {

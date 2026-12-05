@@ -7,6 +7,17 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.12.0 — fin de l'« effet mémoire », tablette refondue
+Retour du 5 déc. : les lampes réagissaient jusqu'à 4 s après l'appui (ordres rejoués en retard).
+- **Cause** : en mode classique, trop d'ordres envoyés au pont (10 lampes/s + ordres de groupe pour le strobo). Le pont les met en file d'attente et les exécute en retard.
+- **Correctifs mode classique** (`LightShow.sendLoop`) : 8 ordres/s, un ordre de groupe au plus toutes les 500 ms, pause automatique quand le pont met plus de 200 ms à répondre, strobo ramené à 1 flash/s. Le classique reste lent par nature.
+- **Mode fluide automatique** (`Model.autoFluid`) : à la première lecture du pont, si une zone de divertissement existe et que rien n'est choisi, la plus grande est sélectionnée et le mode fluide activé (une seule fois par installation). Bandeau d'avertissement dans l'onglet DJ quand on est en classique.
+- **Tablette refondue selon les gabarits Android** (`MainActivity.App`) :
+  - ≥ 600 dp : rail de navigation à gauche (`Rail`) au lieu de la barre du bas
+  - ≥ 840 dp : deux volets liste + détail (`TwoPane`) pour Maison (pièces | pièce ouverte) et Programmes (liste | éditeur) ; Musique en deux colonnes (scène + Lancer | réglages) ; DJ pad + clavier
+  - téléphone : inchangé
+- Non testé sur tablette ni sur le pont : seulement compilé. Ne pas faire danser deux appareils en même temps (téléphone + tablette, ou Hue Musique + Hue essai) : ils saturent le pont à eux deux.
+
 ## Nouveautés v3.11.0 — clavier à l'écran refait, lumière figée
 - **Clavier dessiné refait** (`KeyboardPanel`, `MainBlock`, `NumBlock` dans `ScreenDj.kt`) : disposé comme le vrai clavier (bloc principal à gauche, pavé numérique à droite), sans titres de sections ; sur tablette il remplit toute la hauteur sans défilement, touches larges avec leur effet écrit dessous ; sur téléphone les deux blocs s'empilent et défilent.
 - Tablette en paysage : pad 36 % / clavier 64 %, bouton « Clavier seul » pour donner tout l'écran au clavier.

@@ -721,6 +721,7 @@ class Model private constructor(private val app: Context) {
                 return@execute
             }
             loadExtras(br)
+            autoFluid(br)
         }
     }
 
@@ -817,6 +818,24 @@ class Model private constructor(private val app: Context) {
         prefs.edit().putStringSet("lamps", HashSet(next)).putString("lampsLabel", label).apply()
         val br = bridge ?: return
         if (checked && !ShowEngine.playing) io.execute { try { br.flash(changed) } catch (e: Exception) { } }
+    }
+
+    /**
+     * Mode fluide automatique (une seule fois par installation) : si le pont a une zone de divertissement et qu'on n'a
+     * encore rien choisi, on prend la plus grande et on active le mode fluide. En fluide, toutes les lampes reçoivent
+     * leur couleur dans le même paquet, 50 fois par seconde : réactions immédiates et simultanées, sans file d'attente.
+     * L'utilisateur peut toujours revenir au mode classique dans « Qui danse ? » : on ne le refera pas à sa place.
+     */
+    private fun autoFluid(br: HueBridge) {
+        if (prefs.getBoolean("autoFluidDone", false) || !hasClientKey || streamReady()) return
+        val best = try { br.entertainmentAreas().maxByOrNull { it.channels.size } } catch (e: Exception) { return }
+        prefs.edit().putBoolean("autoFluidDone", true).apply()
+        if (best == null) return
+        ui.post {
+            chooseArea(best)
+            chooseStream(true)
+            say("Mode fluide activé sur la zone « ${best.name} » : réactions immédiates.")
+        }
     }
 
     fun chooseStream(b: Boolean) {

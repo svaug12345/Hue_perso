@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,7 +90,32 @@ import kotlin.math.sin
  */
 @Composable
 fun MusicScreen(model: Model, act: MainActivity) {
-    Column(Modifier.fillMaxSize()) {
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    if (widthDp >= 840) {
+        // Tablette en paysage : la scène et le bouton Lancer restent toujours visibles à gauche,
+        // tous les réglages (ambiances, effet, couleurs, luminosité) défilent à droite.
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(0.46f).fillMaxHeight()) {
+                Header(model)
+                Stage(model, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp))
+                Spacer(Modifier.height(12.dp))
+                PlayBar(model, act)
+            }
+            Spacer(Modifier.fillMaxHeight().width(1.dp).background(SV.Line))
+            Column(Modifier.weight(0.54f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                Spacer(Modifier.height(12.dp))
+                AmbianceGrid(model)
+                EffectChips(model)
+                PaletteGrid(model)
+                BrightnessBar(model)
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+        return
+    }
+    // Téléphone, ou tablette en portrait : une seule colonne, de largeur limitée et centrée
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 720.dp).fillMaxHeight()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Header(model)
             Stage(model, Modifier.fillMaxWidth().height(230.dp).padding(horizontal = 20.dp))
@@ -101,6 +128,7 @@ fun MusicScreen(model: Model, act: MainActivity) {
         // Filet discret : la page défile SOUS la barre du bas
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(SV.Line))
         PlayBar(model, act)
+    }
     }
 }
 
