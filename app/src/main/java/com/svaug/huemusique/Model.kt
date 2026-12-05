@@ -215,6 +215,23 @@ class Model private constructor(private val app: Context) {
     var message by mutableStateOf<Msg?>(null); private set
     // Feuilles et pages ouvertes
     var showLamps by mutableStateOf(false)
+    /** Écran « Matériel » (fiches techniques des ampoules et accessoires) ouvert ; devices = null tant qu'on charge. */
+    var showDevices by mutableStateOf(false)
+    var devices by mutableStateOf<List<DeviceInfo>?>(null); private set
+
+    /** Ouvre l'écran « Matériel » et lit les fiches techniques dans le pont (relu à chaque ouverture). */
+    fun openDevices() {
+        showDevices = true
+        val br = bridge ?: run { devices = emptyList(); return }
+        io.execute {
+            try {
+                val list = br.devices()
+                ui.post { devices = list }
+            } catch (e: Exception) {
+                ui.post { if (devices == null) devices = emptyList(); say("Lecture du matériel impossible : ${e.message ?: "erreur"}") }
+            }
+        }
+    }
     var showAi by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
 

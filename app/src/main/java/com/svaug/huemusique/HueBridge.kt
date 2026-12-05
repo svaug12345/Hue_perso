@@ -27,6 +27,19 @@ data class Lamp(
 )
 
 /**
+ * La fiche technique d'un appareil (ampoule ou accessoire), pour l'écran « Matériel » des réglages.
+ *  - lamp : true = ampoule / luminaire / prise ; false = interrupteur, bouton, détecteur…
+ *  - generation : ce qu'on peut dire de sa génération (estimé d'après le modèle), ou null
+ *  - can : ce qu'il sait faire ou non (libellé, oui/non, précision éventuelle)
+ *  - facts : ses caractéristiques (libellé, valeur)
+ */
+data class DeviceInfo(
+    val id: String, val lamp: Boolean, val name: String, val product: String, val room: String?,
+    val generation: String?, val can: List<Triple<String, Boolean, String?>>, val facts: List<Pair<String, String>>,
+    val updateReady: Boolean = false,
+)
+
+/**
  * Une scène enregistrée dans le pont pour une pièce (créée dans l'appli Philips Hue).
  * rid = son identifiant "v2" (nécessaire pour la jouer en animation) ; colors = ses couleurs, pour la dessiner.
  */
@@ -274,6 +287,156 @@ class HueBridge(val ip: String, var user: String?) {
                 st.optInt("hue", 0), st.optInt("sat", 0), st.optInt("ct", 366),
                 st.optString("colormode"), st.has("ct"))
         }.sortedBy { it.name.lowercase() }.toList()
+    }
+
+    // ------------------------------------------------------------------ fiches techniques (écran « Matériel »)
+
+    /** Génération d'une AMPOULE, estimée d'après son numéro de modèle et sa gamme de couleurs (null si on ne sait pas). */
+    private fun lampGeneration(model: String, gamut: String): String? {
+        val m = model.uppercase()
+        return when {
+            // Les modèles en LCA / LWA / LTA… sont ceux qui ont aussi le Bluetooth (à partir de 2019)
+            Regex("^L[CWT]A\\d").containsMatchIn(m) -> "Génération Bluetooth + Zigbee (2019 et après)"
+            m == "LCT001" -> "1re génération d'ampoule couleur (2012)"
+            m == "LCT007" -> "2e génération d'ampoule couleur (2015)"
+            m in setOf("LCT010", "LCT014", "LCT015", "LCT016") -> "3e génération d'ampoule couleur (couleurs plus riches)"
+            // À défaut, la gamme de couleurs donne l'époque
+            gamut == "A" -> "Ancienne gamme de couleurs (A) : premières lampes d'ambiance et premiers rubans"
+            gamut == "B" -> "Gamme de couleurs B : premières ampoules Hue couleur"
+            gamut == "C" -> "Gamme de couleurs C : génération récente (verts et bleus plus riches)"
+            else -> null
+        }
+    }
+
+    /** Génération d'un ACCESSOIRE, d'après son numéro de modèle (null si on ne sait pas). */
+    private fun accessoryGeneration(model: String): String? = when (model.uppercase()) {
+        "RWL020", "RWL021" -> "Interrupteur variateur, 1re génération (4 boutons)"
+        "RWL022" -> "Interrupteur variateur, 2e génération (2021)"
+        "ROM001" -> "Smart button, 1re génération"
+        "RDM003" -> "Smart button, 2e génération"
+        "RDM001" -> "Module pour interrupteur mural"
+        "RDM002" -> "Interrupteur à molette (Tap dial)"
+        "ZGPSWITCH" -> "Hue Tap : sans pile, l'appui fournit l'énergie"
+        "SML001" -> "Détecteur de mouvement intérieur, 1re génération"
+        "SML003" -> "Détecteur de mouvement intérieur, 2e génération"
+        "SML002" -> "Détecteur de mouvement extérieur, 1re génération"
+        "SML004" -> "Détecteur de mouvement extérieur, 2e génération"
+        else -> null
+    }
+
+    /**
+     * Les fiches techniques de toutes les ampoules et de tous les accessoires.
+     * Trois lectures sur l'API classique (lampes, pièces, capteurs) + une sur l'API v2 (effets, dégradé) si elle répond.
+     */
+    fun devices(): List<DeviceInfo> {
+        val out = ArrayList<DeviceInfo>()
+        // ---- dans quelle pièce est chaque lampe ?
+        val roomOf = HashMap<String, String>()
+        for (r in rooms()) for (l in r.lights) roomOf[l] = r.name
+        // ---- ce que seule l'API v2 sait : effets spéciaux et dégradé (facultatif : on s'en passe si elle ne répond pas)
+        val fxOf = HashMap<String, List<String>>()
+        val gradient = HashSet<String>()
+        try {
+            for (l in v2List("light")) {
+                val id = l.optString("id_v1").substringAfterLast('/')
+                val vals = l.optJSONObject("effects_v2")?.optJSONObject("action")?.optJSONArray("effect_values")
+                    ?: l.optJSONObject("effects")?.optJSONArray("effect_values")
+                if (vals != null) fxOf[id] = (0 until vals.length()).map { vals.getString(it) }.filter { it != "no_effect" }
+                if (l.has("gradient")) gradient.add(id)
+            }
+        } catch (e: Exception) { /* pont ancien ou v2 indisponible : pas grave */ }
+
+        // ---- les lampes
+        val lights = getObject("/api/$user/lights")
+        for (id in lights.keys()) {
+            val l = lights.getJSONObject(id)
+            val st = l.optJSONObject("state") ?: JSONObject()
+            val caps = l.optJSONObject("capabilities") ?: JSONObject()
+            val ctl = caps.optJSONObject("control") ?: JSONObject()
+            val type = l.optString("type")
+            val model = l.optString("modelid")
+            val gamut = ctl.optString("colorgamuttype")
+            val color = st.has("hue") || st.has("xy")
+            val dim = st.has("bri")
+            val ct = ctl.optJSONObject("ct")
+            // Les blancs sont donnés en "mired" ; en kelvins (plus parlant) : K = 1 000 000 / mired
+            val ctRange = if (ct != null && ct.optInt("min") > 0 && ct.optInt("max") > 0)
+                "${1_000_000 / ct.optInt("max") / 100 * 100} K (chaud) à ${1_000_000 / ct.optInt("min") / 100 * 100} K (froid)" else null
+            val stream = caps.optJSONObject("streaming")?.optBoolean("renderer") ?: false
+            val fx = fxOf[id].orEmpty()
+            val can = listOf(
+                Triple("Variation d'intensité", dim, if (dim) null else "allumé / éteint seulement"),
+                Triple("Blanc chaud ↔ froid", st.has("ct"), ctRange),
+                Triple("Couleurs", color, if (color && gamut.isNotBlank()) "gamme $gamut" else null),
+                Triple("Effets spéciaux (bougie, feu…)", fx.isNotEmpty(), if (fx.isNotEmpty()) "${fx.size} effets" else null),
+                Triple("Dégradé de plusieurs couleurs", id in gradient, null),
+                Triple("Mode fluide (zone de divertissement)", stream, null),
+                Triple("Danse avec la musique", dim, when { !dim -> null; color -> "en couleurs"; else -> "en blanc tamisé" }),
+            )
+            val facts = ArrayList<Pair<String, String>>()
+            if (model.isNotBlank()) facts.add("Modèle" to model)
+            l.optString("manufacturername").takeIf { it.isNotBlank() }?.let { facts.add("Fabricant" to it) }
+            if (type.isNotBlank()) facts.add("Type déclaré" to type)
+            ctl.optInt("maxlumen").takeIf { it > 0 }?.let { facts.add("Flux lumineux max" to "$it lumens") }
+            l.optJSONObject("config")?.optString("archetype")?.takeIf { it.isNotBlank() }?.let { facts.add("Forme" to it) }
+            if (caps.has("certified")) facts.add("Certifiée Philips Hue" to if (caps.optBoolean("certified")) "oui" else "non (autre marque)")
+            l.optString("swversion").takeIf { it.isNotBlank() }?.let { facts.add("Logiciel" to it) }
+            facts.add("Joignable" to if (st.optBoolean("reachable", true)) "oui" else "non")
+            out.add(DeviceInfo(
+                "L$id", true, l.optString("name", "Lampe $id"), l.optString("productname").ifBlank { type }, roomOf[id],
+                lampGeneration(model, gamut), can, facts,
+                l.optJSONObject("swupdate")?.optString("state") == "readytoinstall",
+            ))
+        }
+
+        // ---- les accessoires : un même appareil peut apparaître en plusieurs "capteurs" (un détecteur = mouvement +
+        //      température + luminosité) ; on les regroupe par adresse matérielle (début de "uniqueid")
+        val sensors = getObject("/api/$user/sensors")
+        val byDevice = LinkedHashMap<String, MutableList<JSONObject>>()
+        for (id in sensors.keys()) {
+            val sn = sensors.getJSONObject(id)
+            val type = sn.optString("type")
+            // Les capteurs "CLIP…" et "Daylight" sont logiciels (créés par des applis), pas du matériel
+            if (type.startsWith("CLIP") || type == "Daylight" || type == "Geofence") continue
+            val uid = sn.optString("uniqueid")
+            byDevice.getOrPut(if (uid.length >= 23) uid.take(23) else "id$id") { ArrayList() }.add(sn.put("_id", id))
+        }
+        for ((key, list) in byDevice) {
+            val types = list.map { it.optString("type") }
+            // Le capteur "principal" donne le nom : l'interrupteur, ou la partie mouvement d'un détecteur
+            val main = list.firstOrNull { it.optString("type").let { t -> "Switch" in t || "Rotary" in t || "Presence" in t } } ?: list[0]
+            val model = main.optString("modelid")
+            val buttons = main.optJSONObject("capabilities")?.optJSONArray("inputs")?.length() ?: 0
+            val battery = list.firstNotNullOfOrNull { it.optJSONObject("config")?.takeIf { c -> c.has("battery") }?.optInt("battery") }
+            val isSwitch = types.any { "Switch" in it }
+            val can = listOf(
+                Triple("Boutons", isSwitch, if (buttons > 0) "$buttons" else null),
+                Triple("Molette", types.any { "Rotary" in it }, null),
+                Triple("Détection de mouvement", types.any { "Presence" in it }, null),
+                Triple("Mesure de la luminosité", types.any { "LightLevel" in it }, null),
+                Triple("Mesure de la température", types.any { "Temperature" in it }, null),
+                // Seuls les interrupteurs variateurs (4 boutons) se règlent depuis cette appli
+                Triple("Boutons réglables dans cette appli", types.any { it == "ZLLSwitch" } && buttons == 4, null),
+            )
+            val facts = ArrayList<Pair<String, String>>()
+            if (model.isNotBlank()) facts.add("Modèle" to model)
+            main.optString("manufacturername").takeIf { it.isNotBlank() }?.let { facts.add("Fabricant" to it) }
+            facts.add("Alimentation" to when {
+                battery != null -> "pile ($battery %)"
+                types.any { it == "ZGPSwitch" } -> "sans pile (énergie de l'appui)"
+                else -> "secteur ou non précisé"
+            })
+            main.optString("swversion").takeIf { it.isNotBlank() }?.let { facts.add("Logiciel" to it) }
+            main.optJSONObject("state")?.optString("lastupdated")?.takeIf { it.isNotBlank() && it != "none" }
+                ?.let { facts.add("Dernière utilisation" to it.replace('T', ' ')) }
+            main.optJSONObject("config")?.takeIf { it.has("reachable") }?.let { facts.add("Joignable" to if (it.optBoolean("reachable")) "oui" else "non") }
+            out.add(DeviceInfo(
+                "S$key", false, main.optString("name", "Accessoire"), main.optString("productname").ifBlank { main.optString("type") },
+                null, accessoryGeneration(model), can, facts,
+                main.optJSONObject("swupdate")?.optString("state") == "readytoinstall",
+            ))
+        }
+        return out.sortedBy { it.name.lowercase() }
     }
 
     /** Les pièces = les "groupes" de type Room du pont. */

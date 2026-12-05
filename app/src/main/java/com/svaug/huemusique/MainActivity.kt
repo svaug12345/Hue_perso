@@ -178,6 +178,11 @@ fun App(model: Model, act: MainActivity) {
                 BackHandler { model.editingAuto = null }
                 AutoEditor(model)
             }
+            // L'écran « Matériel » s'ouvre depuis les réglages : retour = revenir aux réglages
+            model.showDevices -> {
+                BackHandler { model.showDevices = false }
+                DevicesScreen(model)
+            }
             model.showSettings -> {
                 BackHandler { model.showSettings = false }
                 SettingsScreen(model)

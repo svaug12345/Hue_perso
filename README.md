@@ -7,6 +7,14 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.6.0
+- **Écran « Matériel »** (Réglages → Les lampes → Matériel) : une fiche par ampoule et par accessoire, à déplier au toucher
+  - génération estimée d'après le numéro de modèle (ex. LCT001 = 1re génération, LCA… = génération Bluetooth) ou, à défaut, d'après la gamme de couleurs (A, B, C)
+  - ce que l'appareil sait faire ou non (✓ / ✕) : variation, blanc chaud ↔ froid (plage en kelvins), couleurs, effets spéciaux, dégradé, mode fluide, danse ; pour un accessoire : boutons, molette, mouvement, luminosité, température, réglable dans l'appli
+  - caractéristiques : modèle, fabricant, flux lumineux max, forme, certification, logiciel (point orangé si une mise à jour attend), pile, dernière utilisation
+- Lecture seule : `HueBridge.devices()` (lampes, pièces, capteurs en API classique + effets/dégradé en v2), `ScreenDevices.kt`.
+- Non testé sur téléphone ni sur le pont : seulement compilé.
+
 ## Nouveautés v3.5.0
 - **Renommer une scène** : dans une pièce, « Organiser » puis toucher le nom (le nom change aussi dans l'appli Philips Hue)
 - **DJ plus joueur** :
@@ -160,6 +168,7 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `Theme.kt` | la charte SV (couleurs, textes, formes) et les icônes |
 | `Sliders.kt` | les curseurs fins de l'appli (une ou deux poignées) |
 | `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
+| `ScreenDevices.kt` | écran « Matériel » : fiches techniques des ampoules et accessoires |
 | `ScreenDj.kt` | onglet DJ : pad de couleurs (deux doigts), huit touches d'effets, secousse = flash |
 | `ScreenHome.kt` | onglet Maison : la liste des pièces, leur ordre |
 | `ScreenRoom.kt` | une pièce en grand : scènes, animations, lampes, options d'une lampe, roue des couleurs |

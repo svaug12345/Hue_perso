@@ -106,6 +106,9 @@ fun SettingsScreen(model: Model) {
             Card("Les lampes") {
                 Link("Lampes qui dansent", model.targetLabel(), Ic.Bulb) { model.showLamps = true }
                 Divider()
+                // Fiches techniques : modèle, génération, ce que chaque appareil sait faire ou non
+                Link("Matériel", "Caractéristiques des ampoules et des accessoires : modèle, génération, ce qu'ils savent faire", Ic.Remote) { model.openDevices() }
+                Divider()
                 Toggle(
                     "Remettre comme avant à l'arrêt",
                     "En arrêtant, chaque lampe retrouve la couleur et la luminosité qu'elle avait. « Crème » passe outre.",
