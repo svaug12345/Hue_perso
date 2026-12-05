@@ -2,6 +2,7 @@ package com.svaug.huemusique
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,7 +72,7 @@ fun roomColors(model: Model, members: List<Lamp>): List<Color> =
  * (pastille, nom, état, interrupteur), plus un curseur fin quand elle est allumée.
  * La carte d'une pièce allumée prend la teinte de ses lampes : on voit la maison d'un coup d'œil.
  * Toucher une pièce l'ouvre en grand (couleur, scènes, lampes) : voir ScreenRoom.kt.
- * « Organiser » permet de choisir l'ordre des pièces.
+ * « Organiser » permet de choisir l'ordre des pièces et de poser des séparateurs entre elles.
  */
 @Composable
 fun HomeScreen(model: Model) {
@@ -80,40 +82,34 @@ fun HomeScreen(model: Model) {
     val lit = groups.count { (room, members) -> roomIsOn(model, room, members) }
     var organising by rememberSaveable { mutableStateOf(false) }
 
+    var accessoriesOpen by remember { mutableStateOf(false) }
+    // Séparateur dont on est en train de changer le titre (numéro de la pièce qui le suit)
+    var namingSep by remember { mutableStateOf<String?>(null) }
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Maison", style = MaterialTheme.typography.headlineSmall, color = SV.Ink)
-                    Text(
-                        when {
-                            organising -> "Les flèches montent ou descendent une pièce."
-                            model.playing -> "La musique-lumière garde la main sur les lampes qui dansent."
-                            model.lamps == null -> " "
-                            lit == 0 -> "Tout est éteint."
-                            lit == 1 -> "1 pièce allumée sur ${groups.size}."
-                            else -> "$lit pièces allumées sur ${groups.size}."
-                        },
-                        style = MaterialTheme.typography.labelMedium, color = SV.Muted, modifier = Modifier.padding(top = 2.dp),
-                    )
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Maison", style = MaterialTheme.typography.headlineSmall, color = SV.Ink, modifier = Modifier.weight(1f))
+                    // Deux actions discrètes, à droite du titre
+                    if (!organising && lit > 0) HeaderPill("Tout éteindre", SV.Ink) { model.allOff() }
+                    if (groups.size > 1) HeaderPill(if (organising) "Terminé" else "Organiser", SV.Teal) { organising = !organising }
                 }
-                if (groups.size > 1) {
-                    Text(
-                        if (organising) "Terminé" else "Organiser", style = MaterialTheme.typography.labelLarge, color = SV.Teal,
-                        modifier = Modifier.clip(CircleShape).clickable { organising = !organising }.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-        }
-        // Deux raccourcis pour toute la maison
-        if (!organising) item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BigAction("Tout éteindre", Ic.Power, SV.Ink, Modifier.weight(1f)) { model.allOff() }
-                BigAction("Tout en crème", Ic.Moon, SV.Warm, Modifier.weight(1f)) { model.allCream() }
+                Text(
+                    when {
+                        organising -> "Flèches : monter ou descendre une pièce. Trait : ajouter ou retirer un séparateur au-dessus."
+                        model.playing -> "La musique-lumière garde la main sur les lampes qui dansent."
+                        model.lamps == null -> " "
+                        lit == 0 -> "Tout est éteint."
+                        lit == 1 -> "1 pièce allumée sur ${groups.size}."
+                        else -> "$lit pièces allumées sur ${groups.size}."
+                    },
+                    style = MaterialTheme.typography.labelMedium, color = SV.Muted, modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
         when {
@@ -127,23 +123,76 @@ fun HomeScreen(model: Model) {
                         Chip("Réessayer", true) { model.loadLights() }
                     }
                 }
-            else -> items(groups, key = { it.first.id.ifEmpty { "autres" } }) { (room, members) ->
-                if (organising) OrderRow(model, room, groups) else RoomCard(model, room, members)
+            else -> for ((room, members) in groups) {
+                val key = room.id.ifEmpty { "autres" }
+                // Le séparateur placé avant cette pièce, s'il y en a un
+                val sep = model.roomSeps[room.id]
+                if (sep != null) item(key = "sep-$key") {
+                    RoomSeparator(sep, onClick = if (organising) ({ namingSep = room.id }) else null)
+                }
+                item(key = key) {
+                    if (organising) OrderRow(model, room, groups) else RoomCard(model, room, members)
+                }
+            }
+        }
+        // Les accessoires (interrupteurs, détecteurs) : une ligne en bas de la liste
+        if (!organising && model.accessories.isNotEmpty()) item {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.5.dp, SV.Line, RoundedCornerShape(20.dp))
+                    .clickable { accessoriesOpen = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Ic.Remote, null, Modifier.size(22.dp), tint = SV.Teal)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Accessoires", style = MaterialTheme.typography.titleMedium, color = SV.Ink)
+                    Text(
+                        "${model.accessories.size} interrupteur(s) et détecteur(s)" +
+                            (model.accessories.mapNotNull { it.battery }.minOrNull()?.let { if (it <= 20) " · une pile est faible" else "" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall, color = SV.Muted,
+                    )
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = SV.Muted)
             }
         }
     }
+
+    if (accessoriesOpen) AccessoriesSheet(model, model.accessories, "Accessoires") { accessoriesOpen = false }
+    namingSep?.let { id ->
+        NameDialog("Titre du séparateur (facultatif)", model.roomSeps[id] ?: "", { namingSep = null }, allowEmpty = true) { model.nameSep(id, it) }
+    }
 }
 
+/** Petit bouton-texte à droite du titre. */
 @Composable
-private fun BigAction(text: String, icon: ImageVector, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick, modifier = modifier.height(46.dp), shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = SV.Surface, contentColor = tint),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+private fun HeaderPill(text: String, color: Color, onClick: () -> Unit) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, color = color,
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+    )
+}
+
+/**
+ * Un séparateur entre deux groupes de pièces : un trait, précédé de son titre s'il en a un (« Étage »…).
+ * Sert dans la liste Maison et dans toutes les listes où l'on choisit une pièce.
+ */
+@Composable
+fun RoomSeparator(label: String, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick) else Modifier)
+            .padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (label.isNotEmpty()) {
+            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = SV.Teal)
+            Spacer(Modifier.width(10.dp))
+        }
+        Spacer(Modifier.weight(1f).height(1.dp).background(SV.Line))
+        // En mode « Organiser », on peut toucher le séparateur pour lui donner un titre
+        if (onClick != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(if (label.isEmpty()) "Ajouter un titre" else "Modifier", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
+        }
     }
 }
 
@@ -208,7 +257,7 @@ private fun RoomCard(model: Model, room: Room, members: List<Lamp>) {
     }
 }
 
-/** Mode « Organiser » : une ligne par pièce, avec deux flèches pour la monter ou la descendre. */
+/** Mode « Organiser » : une ligne par pièce — un trait pour le séparateur, deux flèches pour la monter ou la descendre. */
 @Composable
 private fun OrderRow(model: Model, room: Room, groups: List<Pair<Room, List<Lamp>>>) {
     val ids = groups.map { it.first.id }.filter { it.isNotEmpty() }
@@ -223,6 +272,12 @@ private fun OrderRow(model: Model, room: Room, groups: List<Pair<Room, List<Lamp
         )
         // « Autres lampes » reste toujours en dernier : pas de flèches
         if (i >= 0) {
+            // Trait : ajoute ou retire un séparateur au-dessus de cette pièce (teal = il y en a un)
+            val hasSep = room.id in model.roomSeps
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable { model.toggleSep(room.id) },
+                contentAlignment = Alignment.Center,
+            ) { Box(Modifier.size(width = 18.dp, height = 3.dp).clip(CircleShape).background(if (hasSep) SV.Teal else SV.Line)) }
             IconButton(onClick = { model.moveRoom(room.id, -1) }, enabled = i > 0) {
                 Icon(Icons.Filled.KeyboardArrowUp, "Monter", tint = if (i > 0) SV.Teal else SV.Line)
             }

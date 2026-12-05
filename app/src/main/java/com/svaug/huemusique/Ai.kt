@@ -87,6 +87,18 @@ object Ai {
     """.trimIndent()
 
     /** Demande libre de l'utilisateur (ambiance, ordre…), avec l'état actuel pour qu'elle puisse ajuster. */
+    /**
+     * Invente les couleurs d'une animation lumineuse d'ambiance (« ambiance Noël », « aurore boréale »…)
+     * pour une pièce de la maison. Renvoie la palette et une phrase de confirmation.
+     */
+    fun animation(key: String, text: String): AiResult = parse(ask(key, """
+        Tu choisis les couleurs d'une animation lumineuse douce pour des ampoules Philips Hue dans une pièce de la maison :
+        les lampes passeront lentement d'une couleur à l'autre. Demande de l'utilisateur : « $text »
+        Réponds UNIQUEMENT par un objet JSON, sans texte autour :
+        {"message": "une phrase courte en français", "palette": {"name": "nom court (2 mots max)", "colors": [[teinte 0-360, saturation 0-100], …]}}
+        Donne 4 à 6 couleurs harmonieuses qui évoquent la demande. Pour une ambiance calme, garde des teintes voisines.
+    """.trimIndent()))
+
     fun request(key: String, text: String, state: String): AiResult = parse(ask(key, """
         Tu pilotes une appli qui synchronise des ampoules Philips Hue avec la musique.
         Réglages actuels : $state

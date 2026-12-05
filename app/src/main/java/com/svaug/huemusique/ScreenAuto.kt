@@ -181,6 +181,7 @@ fun AutoEditor(model: Model) {
     val isNew = initial.scheduleIds.isEmpty()
     var pickTime by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pickRoom by remember { mutableStateOf(false) }
     val on = a.kind == AutoKind.ON
 
     Column(Modifier.fillMaxSize().background(SV.Bg).safeDrawingPadding()) {
@@ -241,9 +242,13 @@ fun AutoEditor(model: Model) {
 
             // ------------------------------------------------------ Où
             Panel("Où") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CardChip("Toute la maison", a.group == "0") { a = a.copy(group = "0") }
-                    for (r in model.rooms) CardChip(r.name, a.group == r.id) { a = a.copy(group = r.id) }
+                // Une ligne qui ouvre le sélecteur de pièce (même ordre et mêmes séparateurs que la liste Maison)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SV.Raised).clickable { pickRoom = true }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(model.roomName(a.group), style = MaterialTheme.typography.bodyLarge, color = SV.Ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Changer", style = MaterialTheme.typography.labelMedium, color = SV.Teal)
                 }
             }
 
@@ -328,6 +333,7 @@ fun AutoEditor(model: Model) {
             dismissButton = { TextButton({ pickTime = false }) { Text("Annuler") } },
         )
     }
+    if (pickRoom) RoomPickerDialog(model, "Où ?", a.group, withAll = true, onClose = { pickRoom = false }) { a = a.copy(group = it) }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },

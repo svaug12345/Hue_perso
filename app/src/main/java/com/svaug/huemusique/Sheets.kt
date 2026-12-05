@@ -87,6 +87,8 @@ fun LampsSheet(model: Model) {
                 groups.isEmpty() ->
                     Text("Aucune lampe trouvée sur ce pont.", style = MaterialTheme.typography.bodyMedium, color = SV.Muted, modifier = Modifier.padding(vertical = 16.dp))
                 else -> { for ((room, members) in groups) {
+                    // Les mêmes séparateurs que dans la liste Maison
+                    model.roomSeps[room.id]?.let { RoomSeparator(it) }
                     val n = members.count { it.id in model.lampIds }
                     val all = n == members.size
                     // La ligne de la pièce : la cocher coche (ou décoche) toutes ses lampes

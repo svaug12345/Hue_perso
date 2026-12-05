@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +108,10 @@ fun RoomScreen(model: Model) {
     var picking by remember { mutableStateOf<Set<String>?>(null) }
     var sheetLamp by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf(false) }
+    // Scènes jouées "animées" ou figées ; vitesse des animations ; fenêtre « ✨ Décrire »
+    var animated by rememberSaveable { mutableStateOf(false) }
+    var speed by rememberSaveable { mutableStateOf(0.35) }
+    var describing by remember { mutableStateOf(false) }
 
     picking?.let { initial ->
         // Le retour d'Android referme d'abord le sélecteur
@@ -171,12 +176,74 @@ fun RoomScreen(model: Model) {
                 PresetRow { look -> model.paint(room, members, all = real, look = look, done = true) }
             }
 
-            // ------------------------------------------------------ scènes du pont
+            // ------------------------------------------------------ scènes du pont, en tuiles à leurs couleurs
             val scenes = model.scenes.filter { it.group == room.id }
+            val playing = model.animating[room.id]
             if (real && scenes.isNotEmpty()) {
-                SectionCaption("Scènes")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (sc in scenes) Chip(sc.name, false) { model.recallScene(sc) }
+                Row(Modifier.padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Scènes", style = MaterialTheme.typography.titleMedium, color = SV.Ink, modifier = Modifier.weight(1f))
+                    // Animées : le pont fait varier lentement les couleurs de la scène entre les lampes
+                    Text("Animées", style = MaterialTheme.typography.labelMedium, color = if (animated) SV.Teal else SV.Muted)
+                    Switch(animated, { animated = it }, colors = switchColors, modifier = Modifier.scale(0.72f))
+                }
+                Grid(scenes, columns = 3, gap = 10.dp) { sc ->
+                    ColorTile(sc.name, sc.colors.map { Color(it) }, selected = playing?.first == sc.rid && sc.rid != null) {
+                        model.recallScene(sc, dynamic = animated)
+                    }
+                }
+            }
+
+            // ------------------------------------------------------ animations : des couleurs qui varient doucement
+            if (real) {
+                SectionCaption("Animations")
+                Text(
+                    "Les lampes passent lentement d'une couleur à l'autre. C'est le pont qui s'en charge : ça continue téléphone éteint.",
+                    style = MaterialTheme.typography.labelSmall, color = SV.Muted, modifier = Modifier.padding(bottom = 10.dp),
+                )
+                // null = la tuile « ✨ Décrire »
+                val tiles: List<Palette?> = ANIMATIONS + listOf(null)
+                Grid(tiles, columns = 3, gap = 10.dp) { p ->
+                    if (p == null) {
+                        val shape = RoundedCornerShape(18.dp)
+                        Column(
+                            Modifier.fillMaxWidth().height(68.dp).clip(shape).border(1.5.dp, SV.Line, shape).clickable { describing = true },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Ic.Sparkle, null, Modifier.size(20.dp), tint = SV.Teal)
+                            Text("Décrire", style = MaterialTheme.typography.labelSmall, color = SV.Teal)
+                        }
+                    } else {
+                        val label = p.name.substringBefore(" (")
+                        ColorTile(label, p.colors(), selected = playing?.second == label) { model.playAnimation(room, members, label, p, speed) }
+                    }
+                }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Vitesse", style = MaterialTheme.typography.labelMedium, color = SV.Muted)
+                    Chip("Lente", speed == 0.15) { speed = 0.15 }
+                    Chip("Moyenne", speed == 0.35) { speed = 0.35 }
+                    Chip("Vive", speed == 0.65) { speed = 0.65 }
+                }
+                // Ce qui tourne en ce moment, et comment l'arrêter
+                if (model.animBusy || playing != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(SV.TealSoft).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (model.animBusy) "Je prépare l'animation…" else "En cours : ${playing?.second}",
+                            style = MaterialTheme.typography.labelLarge, color = SV.Ink, modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                        )
+                        if (!model.animBusy) TextButton({ model.stopAnimation(room) }) { Text("Arrêter", color = SV.Teal) }
+                    }
+                }
+            }
+
+            // ------------------------------------------------------ accessoires de la pièce
+            val accessories = model.accessories.filter { it.group == room.id }
+            if (real && accessories.isNotEmpty()) {
+                SectionCaption(if (accessories.size > 1) "${accessories.size} accessoires" else "1 accessoire")
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SV.Surface).padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    for (a in accessories) AccessoryRow(model, a, showRoom = false)
                 }
             }
 
@@ -196,7 +263,16 @@ fun RoomScreen(model: Model) {
         LampSheet(model, l, room, onColor = { sheetLamp = null; picking = setOf(l.id) }) { sheetLamp = null }
     }
     if (renaming) NameDialog("Nom de la pièce", room.name, { renaming = false }) { model.renameRoom(room, it) }
+    if (describing) {
+        // Sans clé API Claude, on la demande d'abord (la même que pour « ✨ Décrire » de l'onglet Musique)
+        if (!model.hasKey) KeyDialog(model) { if (!model.hasKey) describing = false }
+        else NameDialog("Quelle ambiance ? (ex. Noël, aurore boréale)", "", { describing = false }) { model.aiAnimation(room, members, it) }
+    }
 }
+
+/** Les animations proposées d'office : des assortiments de l'appli qui s'y prêtent (retrouvés par leur nom). */
+private val ANIMATIONS: List<Palette> = listOf("Noël", "Feu", "Coucher de soleil", "Océan", "Forêt", "Bonbon", "Tropical", "Néon")
+    .mapNotNull { n -> Palettes.all.firstOrNull { it.name == n } }
 
 @Composable
 private fun SectionCaption(text: String) {
@@ -275,6 +351,7 @@ private fun LampRow(model: Model, l: Lamp, onColor: () -> Unit, onMore: () -> Un
 private fun LampSheet(model: Model, l: Lamp, room: Room, onColor: () -> Unit, onClose: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var renaming by remember { mutableStateOf(false) }
+    var choosingRoom by remember { mutableStateOf(false) }
     val fx = model.fx[l.id]
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = SV.Surface, contentColor = SV.Ink) {
@@ -316,13 +393,22 @@ private fun LampSheet(model: Model, l: Lamp, room: Room, onColor: () -> Unit, on
                 }
             }
 
-            // Changer de pièce
+            // Changer de pièce : une ligne qui ouvre le sélecteur (même ordre et mêmes séparateurs que la liste Maison)
             if (model.rooms.size > 1) {
                 SheetCaption("Pièce")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (r in model.rooms) CardChip(r.name, r.id == room.id) { if (r.id != room.id) { onClose(); model.moveLamp(l, r) } }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SV.Raised).clickable { choosingRoom = true }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(room.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Changer", style = MaterialTheme.typography.labelMedium, color = SV.Teal)
                 }
             }
+        }
+    }
+    if (choosingRoom) {
+        RoomPickerDialog(model, "Ranger « ${l.name} » dans…", room.id, withAll = false, onClose = { choosingRoom = false }) { id ->
+            model.rooms.firstOrNull { it.id == id }?.let { r -> if (r.id != room.id) { onClose(); model.moveLamp(l, r) } }
         }
     }
     if (renaming) NameDialog("Nom de la lampe", l.name, { renaming = false }) { model.renameLamp(l, it) }
@@ -335,7 +421,7 @@ private fun SheetCaption(text: String) {
 
 /** Petit dialogue pour saisir un nom (pièce ou lampe). */
 @Composable
-fun NameDialog(title: String, initial: String, onClose: () -> Unit, onSave: (String) -> Unit) {
+fun NameDialog(title: String, initial: String, onClose: () -> Unit, allowEmpty: Boolean = false, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onClose,
@@ -347,7 +433,7 @@ fun NameDialog(title: String, initial: String, onClose: () -> Unit, onSave: (Str
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
         },
-        confirmButton = { TextButton({ if (name.isNotBlank()) onSave(name); onClose() }) { Text("Enregistrer") } },
+        confirmButton = { TextButton({ if (allowEmpty || name.isNotBlank()) onSave(name); onClose() }) { Text("Enregistrer") } },
         dismissButton = { TextButton(onClose) { Text("Annuler") } },
     )
 }

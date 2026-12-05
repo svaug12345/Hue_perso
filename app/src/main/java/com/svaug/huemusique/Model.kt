@@ -182,6 +182,15 @@ class Model private constructor(private val app: Context) {
     var fx by mutableStateOf<Map<String, LampFx>>(emptyMap()); private set
     /** Ordre des pièces choisi par l'utilisateur (numéros de pièces ; les nouvelles pièces vont à la fin). */
     var roomOrder by mutableStateOf<List<String>>(emptyList()); private set
+    /** Séparateurs de la liste des pièces : numéro de pièce → titre du séparateur placé AVANT elle ("" = simple trait). */
+    var roomSeps by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    /** Accessoires du pont (interrupteurs, détecteurs…). */
+    var accessories by mutableStateOf<List<Accessory>>(emptyList()); private set
+    /** Animation en cours par pièce : numéro de pièce → (identifiant v2 de la scène animée, nom affiché). */
+    val animating = mutableStateMapOf<String, Pair<String, String>>()
+    var animBusy by mutableStateOf(false); private set
+    /** Identifiants "v2" des lampes et des pièces (nécessaires aux animations). */
+    @Volatile private var v2: V2Info? = null
     /** La pièce ouverte en plein écran (null = aucune ; "" = « Autres lampes »). */
     var openRoomId by mutableStateOf<String?>(null)
 
@@ -227,6 +236,10 @@ class Model private constructor(private val app: Context) {
         hasKey = Ai.key(app).isNotBlank()
         myAmbiances = loadAmbiances()
         roomOrder = (prefs.getString("roomOrder", "") ?: "").split(",").filter { it.isNotBlank() }
+        roomSeps = runCatching {
+            val j = JSONObject(prefs.getString("roomSeps", "{}") ?: "{}")
+            j.keys().asSequence().associateWith { j.optString(it) }
+        }.getOrDefault(emptyMap())
         pushToEngine()
         syncFromEngine()
     }
@@ -669,12 +682,14 @@ class Model private constructor(private val app: Context) {
                 ui.post { loadError = "Impossible de lire les lampes : ${e.message ?: "le pont ne répond pas"}" }
                 return@execute
             }
-            // Scènes et effets : un plus. S'ils échouent, la page Maison marche quand même.
+            // Scènes, effets, accessoires : un plus. S'ils échouent, la page Maison marche quand même.
             val sc = try { br.scenes() } catch (e: Exception) { null }
-            val effects = try { br.lightEffects() } catch (e: Exception) { null }
+            val info = try { br.v2Info() } catch (e: Exception) { null }
+            if (info != null) v2 = info
             ui.post {
-                if (sc != null) scenes = sc
-                if (effects != null) fx = effects
+                // Chaque scène reçoit son identifiant v2 et ses couleurs (pour la dessiner et l'animer)
+                if (sc != null) scenes = sc.map { x -> info?.sceneExtra?.get(x.id)?.let { x.copy(rid = it.first, colors = it.second) } ?: x }
+                if (info != null) { fx = info.fx; accessories = info.accessories }
             }
         }
     }
@@ -697,6 +712,30 @@ class Model private constructor(private val app: Context) {
         val orphans = all.filter { it.id !in placed }
         if (orphans.isNotEmpty()) out.add(Room("", "Autres lampes", orphans.map { it.id }) to orphans)
         return out
+    }
+
+    /** Toutes les pièces du pont (même vides), dans l'ordre choisi : pour les listes où l'on choisit une pièce. */
+    fun orderedRooms(): List<Room> {
+        val rank = roomOrder.withIndex().associate { it.value to it.index }
+        return rooms.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+    }
+
+    /** Ajoute ou retire le séparateur placé avant une pièce. */
+    fun toggleSep(id: String) {
+        roomSeps = if (id in roomSeps) roomSeps - id else roomSeps + (id to "")
+        storeSeps()
+    }
+
+    /** Donne un titre à un séparateur (« Étage », « Rez-de-chaussée »…). */
+    fun nameSep(id: String, label: String) {
+        roomSeps = roomSeps + (id to label.trim().take(24))
+        storeSeps()
+    }
+
+    private fun storeSeps() {
+        val j = JSONObject()
+        for ((k, v) in roomSeps) j.put(k, v)
+        prefs.edit().putString("roomSeps", j.toString()).apply()
     }
 
     /** Monte (delta = -1) ou descend (+1) une pièce dans la liste. */
@@ -813,6 +852,7 @@ class Model private constructor(private val app: Context) {
         if (look.white) action.put("ct", look.ct.coerceIn(153, 500))
         else action.put("hue", (look.hue / 360f * 65535f).toInt().coerceIn(0, 65535)).put("sat", (look.sat * 254).toInt().coerceIn(0, 254))
         // Une lampe "blanc seulement" ne peut pas prendre une couleur : elle garde son blanc
+        animating.remove(room.id)   // une couleur choisie à la main prend la place de l'animation
         val able = targets.filter { it.reachable && (look.white || it.color) }
         for (l in able) { looks[l.id] = look; on["l${l.id}"] = true }
         refreshRooms()
@@ -824,11 +864,99 @@ class Model private constructor(private val app: Context) {
         }
     }
 
-    /** Rappelle une scène du pont pour sa pièce, puis relit les lampes pour afficher leurs nouvelles couleurs. */
-    fun recallScene(sc: HueScene) {
+    /**
+     * Joue une scène du pont pour sa pièce, puis relit les lampes pour afficher leurs nouvelles couleurs.
+     * dynamic = true : le pont fait ensuite varier lentement les couleurs de la scène entre les lampes.
+     */
+    fun recallScene(sc: HueScene, dynamic: Boolean = false) {
+        val br = bridge ?: return
         on["g${sc.group}"] = true
-        send("g", sc.group, JSONObject().put("scene", sc.id))
+        val rid = sc.rid
+        if (dynamic && rid != null) {
+            animating[sc.group] = rid to sc.name
+            io.execute {
+                try { br.recallSceneV2(rid, dynamic = true) } catch (e: Exception) {
+                    // Scène sans palette (ou pont trop ancien) : on la joue figée
+                    try { br.setGroup(sc.group, JSONObject().put("scene", sc.id)) } catch (x: Exception) { }
+                    ui.post { animating.remove(sc.group); say("Cette scène ne s'anime pas : je l'ai mise figée.") }
+                }
+            }
+        } else {
+            animating.remove(sc.group)
+            send("g", sc.group, JSONObject().put("scene", sc.id))
+        }
         reloadSoon()
+    }
+
+    /**
+     * Lance une animation dans une pièce : les lampes passent lentement d'une couleur de la palette à l'autre.
+     * C'est le pont qui l'exécute (une scène « Animation : … » y est enregistrée) : elle continue téléphone éteint.
+     * speed : 0 = très lent … 1 = rapide.
+     */
+    fun playAnimation(room: Room, members: List<Lamp>, name: String, palette: Palette, speed: Double = 0.3) {
+        val br = bridge ?: return
+        val info = v2
+        val roomRid = info?.roomRid?.get(room.id)
+        val lights = members.filter { it.reachable }.mapNotNull { l -> info?.lightRid?.get(l.id)?.let { it to l.color } }
+        if (roomRid == null || lights.isEmpty()) return say("Animation impossible ici : le pont n'a pas donné les informations de la pièce.")
+        val colors = palette.hues.indices.map { android.graphics.Color.HSVToColor(floatArrayOf(palette.hues[it].toFloat(), palette.sats[it] / 254f, 1f)) }
+        // On garde la luminosité de la pièce si elle est allumée, sinon 70 %
+        val level = if (on["g${room.id}"] == true) (bri["g${room.id}"] ?: 178) * 100 / 254 else 70
+        animBusy = true
+        io.execute {
+            try {
+                val rid = br.playAnimation(roomRid, name, lights, colors, level, speed)
+                ui.post {
+                    animBusy = false
+                    animating[room.id] = rid to name
+                    on["g${room.id}"] = true
+                    for (l in members) if (l.reachable) on["l${l.id}"] = true
+                    reloadSoon()
+                }
+            } catch (e: Exception) {
+                ui.post { animBusy = false; say("Le pont a refusé l'animation : ${e.message ?: "erreur"}") }
+            }
+        }
+    }
+
+    /** Arrête l'animation d'une pièce : les lampes gardent la couleur du moment. */
+    fun stopAnimation(room: Room) {
+        val br = bridge ?: return
+        val rid = animating.remove(room.id)?.first ?: return
+        io.execute { try { br.freezeScene(rid) } catch (e: Exception) { } }
+        reloadSoon()
+    }
+
+    /** ✨ Demande à Claude les couleurs d'une animation (« ambiance Noël »), puis la lance dans la pièce. */
+    fun aiAnimation(room: Room, members: List<Lamp>, text: String) {
+        val key = Ai.key(app)
+        if (key.isBlank() || text.isBlank()) return
+        animBusy = true
+        Thread {
+            try {
+                val r = Ai.animation(key, text)
+                ui.post {
+                    val p = r.palette
+                    if (p == null) { animBusy = false; say(r.message) }
+                    else {
+                        say(r.message)
+                        playAnimation(room, members, p.name.removePrefix("✨ "), p)
+                    }
+                }
+            } catch (e: Exception) {
+                ui.post { animBusy = false; say(e.message ?: "L'IA n'a pas répondu.") }
+            }
+        }.start()
+    }
+
+    fun renameAccessory(a: Accessory, name: String) {
+        val br = bridge ?: return
+        val n = name.trim().take(32)
+        if (n.isEmpty() || n == a.name) return
+        accessories = accessories.map { if (it.rid == a.rid) it.copy(name = n) else it }
+        io.execute {
+            try { br.renameAccessory(a.rid, n) } catch (e: Exception) { ui.post { say("Renommage refusé : ${e.message ?: "erreur"}"); loadLights() } }
+        }
     }
 
     /** Lance (ou arrête, avec "no_effect") un effet spécial sur une lampe. */

@@ -26,8 +26,62 @@ data class Lamp(
     val hue: Int = 0, val sat: Int = 0, val ct: Int = 366, val mode: String = "", val hasCt: Boolean = false,
 )
 
-/** Une scène enregistrée dans le pont pour une pièce (créée dans l'appli Philips Hue). */
-data class HueScene(val id: String, val name: String, val group: String)
+/**
+ * Une scène enregistrée dans le pont pour une pièce (créée dans l'appli Philips Hue).
+ * rid = son identifiant "v2" (nécessaire pour la jouer en animation) ; colors = ses couleurs, pour la dessiner.
+ */
+data class HueScene(val id: String, val name: String, val group: String, val rid: String? = null, val colors: List<Int> = emptyList())
+
+/**
+ * Un accessoire Hue (interrupteur variateur, bouton, détecteur de mouvement…).
+ * battery = niveau de pile en % (null si branché) ; group = numéro de sa pièce (null s'il n'est rangé nulle part) ;
+ * lastUsed = date du dernier appui, au format du pont (null si inconnue).
+ */
+data class Accessory(val rid: String, val name: String, val product: String, val battery: Int?, val group: String?, val lastUsed: String?)
+
+/**
+ * Ce que seule l'API "v2" du pont sait dire, lu en une fois :
+ * identifiants v2 des lampes et des pièces, effets des lampes, couleurs des scènes, accessoires.
+ */
+class V2Info(
+    val lightRid: Map<String, String>, val roomRid: Map<String, String>, val fx: Map<String, LampFx>,
+    val sceneExtra: Map<String, Pair<String, List<Int>>>, val accessories: List<Accessory>,
+)
+
+/**
+ * Conversion entre une couleur d'écran et les coordonnées "xy" du pont (l'espace de couleur CIE 1931,
+ * que l'API v2 utilise pour les scènes). Formules standard sRGB ↔ XYZ.
+ */
+object Xy {
+    private fun lin(c: Double) = if (c > 0.04045) Math.pow((c + 0.055) / 1.055, 2.4) else c / 12.92
+    private fun gam(c: Double) = if (c <= 0.0031308) 12.92 * c else 1.055 * Math.pow(c, 1 / 2.4) - 0.055
+
+    /** Couleur d'écran (ARGB) → (x, y). */
+    fun of(argb: Int): Pair<Double, Double> {
+        val r = lin((argb shr 16 and 255) / 255.0)
+        val g = lin((argb shr 8 and 255) / 255.0)
+        val b = lin((argb and 255) / 255.0)
+        val x = r * 0.4124 + g * 0.3576 + b * 0.1805
+        val y = r * 0.2126 + g * 0.7152 + b * 0.0722
+        val z = r * 0.0193 + g * 0.1192 + b * 0.9505
+        val sum = x + y + z
+        return if (sum <= 0.0) 0.3127 to 0.3290 else x / sum to y / sum   // noir → point blanc
+    }
+
+    /** (x, y) → couleur d'écran bien lumineuse (on ne garde que la teinte, pas la luminosité). */
+    fun toArgb(x: Double, y: Double): Int {
+        if (y <= 0.0) return 0xFFFFFFFF.toInt()
+        val bigX = x / y
+        val bigZ = (1 - x - y) / y
+        var r = bigX * 3.2406 - 1.5372 - bigZ * 0.4986
+        var g = -bigX * 0.9689 + 1.8758 + bigZ * 0.0415
+        var b = bigX * 0.0557 - 0.2040 + bigZ * 1.0570
+        // On ramène la composante la plus forte à 1 (couleur la plus vive possible), sans valeur négative
+        val max = maxOf(r, g, b, 1e-6)
+        r = gam((r / max).coerceIn(0.0, 1.0)); g = gam((g / max).coerceIn(0.0, 1.0)); b = gam((b / max).coerceIn(0.0, 1.0))
+        return (255 shl 24) or ((r * 255).toInt() shl 16) or ((g * 255).toInt() shl 8) or (b * 255).toInt()
+    }
+}
 
 /**
  * Les effets spéciaux d'une lampe (bougie, feu de cheminée…) : seules certaines lampes en ont.
@@ -153,7 +207,11 @@ class HueBridge(val ip: String, var user: String?) {
             .build()
         client.newCall(req).execute().use { r ->
             val txt = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw IOException("le pont répond ${r.code}")
+            if (!r.isSuccessful) {
+                // Le pont explique son refus dans { "errors": [ { "description": … } ] }
+                val why = runCatching { JSONObject(txt).optJSONArray("errors")?.optJSONObject(0)?.optString("description") }.getOrNull()
+                throw IOException(why?.ifBlank { null } ?: "le pont répond ${r.code}")
+            }
             return txt
         }
     }
@@ -295,17 +353,41 @@ class HueBridge(val ip: String, var user: String?) {
         }.sortedBy { it.name.lowercase() }.toList()
     }
 
+    private fun v2List(type: String): List<JSONObject> {
+        val data = JSONObject(callV2("GET", "/clip/v2/resource/$type")).optJSONArray("data") ?: JSONArray()
+        return (0 until data.length()).map { data.getJSONObject(it) }
+    }
+
+    /** Couleur d'écran d'une action de scène v2 (une couleur "xy", ou un blanc en "mirek") ; null si aucune. */
+    private fun actionColor(a: JSONObject?): Int? {
+        a ?: return null
+        a.optJSONObject("color")?.optJSONObject("xy")?.let { return Xy.toArgb(it.optDouble("x", 0.33), it.optDouble("y", 0.33)) }
+        a.optJSONObject("color_temperature")?.let { ct ->
+            val m = ct.optInt("mirek", 0)
+            if (m > 0) {
+                // Même dégradé que partout dans l'appli : blanc froid (153) → orangé chaud (500)
+                val t = ((m - 153) / 347.0).coerceIn(0.0, 1.0)
+                fun mix(c1: Int, c2: Int, k: Double) = (c1 + (c2 - c1) * k).toInt()
+                val (c1, c2, k) = if (t < 0.5) Triple(0xDDEAFF, 0xFFF1DC, t * 2) else Triple(0xFFF1DC, 0xFFB25E, (t - 0.5) * 2)
+                return (255 shl 24) or (mix(c1 shr 16 and 255, c2 shr 16 and 255, k) shl 16) or
+                    (mix(c1 shr 8 and 255, c2 shr 8 and 255, k) shl 8) or mix(c1 and 255, c2 and 255, k)
+            }
+        }
+        return null
+    }
+
     /**
-     * Les effets spéciaux de chaque lampe qui en a (clé = numéro "v1" de la lampe).
-     * Ils ne sont décrits que par l'API "v2" du pont.
+     * Tout ce que seule l'API v2 sait dire, en cinq lectures : lampes (effets), pièces, scènes (couleurs),
+     * appareils (accessoires), piles et boutons.
      */
-    fun lightEffects(): Map<String, LampFx> {
-        val data = JSONObject(callV2("GET", "/clip/v2/resource/light")).optJSONArray("data") ?: JSONArray()
-        val out = HashMap<String, LampFx>()
-        for (i in 0 until data.length()) {
-            val l = data.getJSONObject(i)
+    fun v2Info(): V2Info {
+        // ---- lampes : identifiant v2 et effets
+        val lightRid = HashMap<String, String>()
+        val fx = HashMap<String, LampFx>()
+        for (l in v2List("light")) {
             val v1 = l.optString("id_v1").removePrefix("/lights/")
             if (v1.isBlank()) continue
+            lightRid[v1] = l.getString("id")
             // Deux formes selon l'âge de la lampe : "effects" (classique) ou "effects_v2" (récente)
             val old = l.optJSONObject("effects")
             val new = l.optJSONObject("effects_v2")
@@ -315,9 +397,117 @@ class HueBridge(val ip: String, var user: String?) {
             if (list.isEmpty()) continue
             val current = old?.optString("status")?.ifBlank { null }
                 ?: new?.optJSONObject("status")?.optString("effect")?.ifBlank { null } ?: "no_effect"
-            out[v1] = LampFx(l.getString("id"), list, current, v2 = old == null)
+            fx[v1] = LampFx(l.getString("id"), list, current, v2 = old == null)
         }
-        return out
+        // ---- pièces : identifiant v2, et à quelle pièce appartient chaque appareil
+        val roomRid = HashMap<String, String>()
+        val deviceRoom = HashMap<String, String>()   // identifiant d'appareil → numéro v1 de sa pièce
+        for (r in v2List("room")) {
+            val v1 = r.optString("id_v1").removePrefix("/groups/")
+            if (v1.isBlank()) continue
+            roomRid[v1] = r.getString("id")
+            val kids = r.optJSONArray("children") ?: JSONArray()
+            for (i in 0 until kids.length()) deviceRoom[kids.getJSONObject(i).optString("rid")] = v1
+        }
+        // ---- scènes : identifiant v2 et couleurs (celles de ses lampes, sinon celles de sa palette)
+        val sceneExtra = HashMap<String, Pair<String, List<Int>>>()
+        for (sc in v2List("scene")) {
+            val v1 = sc.optString("id_v1").removePrefix("/scenes/")
+            if (v1.isBlank()) continue
+            val colors = ArrayList<Int>()
+            val acts = sc.optJSONArray("actions") ?: JSONArray()
+            for (i in 0 until acts.length()) actionColor(acts.getJSONObject(i).optJSONObject("action"))?.let { colors.add(it) }
+            if (colors.isEmpty()) {
+                val pal = sc.optJSONObject("palette")
+                val pc = pal?.optJSONArray("color") ?: JSONArray()
+                for (i in 0 until pc.length()) actionColor(pc.getJSONObject(i))?.let { colors.add(it) }
+                val pt = pal?.optJSONArray("color_temperature") ?: JSONArray()
+                for (i in 0 until pt.length()) actionColor(pt.getJSONObject(i))?.let { colors.add(it) }
+            }
+            sceneExtra[v1] = sc.getString("id") to colors.distinct().take(6)
+        }
+        // ---- accessoires : les appareils qui ont un bouton, une molette ou un détecteur, mais pas de lampe
+        val battery = HashMap<String, Int>()
+        for (pw in v2List("device_power")) {
+            val owner = pw.optJSONObject("owner")?.optString("rid") ?: continue
+            val level = pw.optJSONObject("power_state")?.optInt("battery_level", -1) ?: -1
+            if (level >= 0) battery[owner] = level
+        }
+        val lastUsed = HashMap<String, String>()
+        for (b in v2List("button")) {
+            val owner = b.optJSONObject("owner")?.optString("rid") ?: continue
+            val t = b.optJSONObject("button")?.optJSONObject("button_report")?.optString("updated")?.ifBlank { null } ?: continue
+            if (t > (lastUsed[owner] ?: "")) lastUsed[owner] = t   // les dates ISO se comparent comme du texte
+        }
+        val accessories = ArrayList<Accessory>()
+        for (dv in v2List("device")) {
+            val sv = dv.optJSONArray("services") ?: JSONArray()
+            val types = (0 until sv.length()).map { sv.getJSONObject(it).optString("rtype") }
+            if ("light" in types || "bridge" in types) continue
+            if (types.none { it == "button" || it == "relative_rotary" || it == "motion" || it == "contact" }) continue
+            val id = dv.getString("id")
+            accessories.add(Accessory(
+                id, dv.optJSONObject("metadata")?.optString("name")?.ifBlank { null } ?: "Accessoire",
+                dv.optJSONObject("product_data")?.optString("product_name") ?: "", battery[id], deviceRoom[id], lastUsed[id],
+            ))
+        }
+        return V2Info(lightRid, roomRid, fx, sceneExtra, accessories.sortedBy { it.name.lowercase() })
+    }
+
+    fun renameAccessory(rid: String, name: String) {
+        callV2("PUT", "/clip/v2/resource/device/$rid", JSONObject().put("metadata", JSONObject().put("name", name)))
+    }
+
+    /** Joue une scène du pont : figée, ou "animée" (le pont fait alors varier lentement ses couleurs entre les lampes). */
+    fun recallSceneV2(rid: String, dynamic: Boolean) {
+        callV2("PUT", "/clip/v2/resource/scene/$rid",
+            JSONObject().put("recall", JSONObject().put("action", if (dynamic) "dynamic_palette" else "active")))
+    }
+
+    /** Fige une scène animée (les lampes gardent la couleur du moment). */
+    fun freezeScene(rid: String) {
+        callV2("PUT", "/clip/v2/resource/scene/$rid", JSONObject().put("recall", JSONObject().put("action", "static")))
+    }
+
+    /**
+     * Crée (ou met à jour) dans le pont LA scène d'animation d'une pièce, puis la lance en animation.
+     * L'animation tourne ensuite dans le pont : elle continue téléphone éteint.
+     *
+     *  - roomRid : identifiant v2 de la pièce ; lights : (identifiant v2 de la lampe, fait-elle de la couleur ?)
+     *  - colors : les couleurs de l'animation (ARGB), 2 à 9 ; bri : luminosité en % ; speed : 0 (lent) … 1 (rapide)
+     * Une seule scène par pièce, reconnue à son nom « Animation : … » : on la réécrit au lieu d'en empiler.
+     * Renvoie l'identifiant v2 de la scène.
+     */
+    fun playAnimation(roomRid: String, name: String, lights: List<Pair<String, Boolean>>, colors: List<Int>, bri: Int, speed: Double): String {
+        val prefix = "Animation : "
+        val level = bri.coerceIn(1, 100).toDouble()
+        fun xy(c: Int) = Xy.of(c).let { JSONObject().put("xy", JSONObject().put("x", it.first).put("y", it.second)) }
+        // Au départ, chaque lampe prend une couleur de la palette, à tour de rôle
+        val actions = JSONArray()
+        lights.forEachIndexed { i, (rid, color) ->
+            val a = JSONObject().put("on", JSONObject().put("on", true)).put("dimming", JSONObject().put("brightness", level))
+            if (color) a.put("color", xy(colors[i % colors.size]))
+            actions.put(JSONObject().put("target", JSONObject().put("rid", rid).put("rtype", "light")).put("action", a))
+        }
+        val palette = JSONObject()
+            .put("color", JSONArray(colors.take(9).map { JSONObject().put("color", xy(it)).put("dimming", JSONObject().put("brightness", level)) }))
+            .put("dimming", JSONArray()).put("color_temperature", JSONArray()).put("effects", JSONArray())
+        val body = JSONObject().put("metadata", JSONObject().put("name", (prefix + name).take(32)))
+            .put("actions", actions).put("palette", palette).put("speed", speed).put("auto_dynamic", true)
+
+        val existing = v2List("scene").firstOrNull {
+            it.optJSONObject("group")?.optString("rid") == roomRid && it.optJSONObject("metadata")?.optString("name")?.startsWith(prefix) == true
+        }?.optString("id")
+        val id = if (existing != null) {
+            callV2("PUT", "/clip/v2/resource/scene/$existing", body)
+            existing
+        } else {
+            body.put("type", "scene").put("group", JSONObject().put("rid", roomRid).put("rtype", "room"))
+            JSONObject(callV2("POST", "/clip/v2/resource/scene", body)).optJSONArray("data")?.optJSONObject(0)?.optString("rid")
+                ?.ifBlank { null } ?: throw IOException("le pont n'a pas créé la scène")
+        }
+        recallSceneV2(id, dynamic = true)
+        return id
     }
 
     /** Lance un effet sur une lampe ("no_effect" pour l'arrêter). */
