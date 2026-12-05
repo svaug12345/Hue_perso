@@ -37,7 +37,7 @@ Hue Musique fait danser tes ampoules Philips Hue au rythme de la musique : soir�
 • Réveil en douceur, allumer ou éteindre à heure fixe, jours au choix — enregistré dans le pont, fonctionne téléphone éteint
 
 ▶ Et aussi
-• Lampes rangées par pièce, onglet Maison pour régler chaque pièce à la main
+• Onglet Maison : roue des couleurs, scènes, effets (bougie, feu de cheminée…), renommer et ranger lampes et pièces
 • Continue écran éteint (notification avec Effet suivant / Arrêter / Crème)
 • Bouton « Stop crème » : fin de soirée en lumière blanche chaude et douce
 • Les lampes reprennent leur état d'avant à l'arrêt

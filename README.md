@@ -7,6 +7,18 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.2.0 — l'onglet Maison refait
+Inspiré des fonctions de l'appli Philips Hue (pas de son dessin : l'appli garde la charte SV).
+- **Liste des pièces** : une ligne par pièce ; la carte d'une pièce allumée **prend la teinte de ses lampes**. Toucher une pièce l'ouvre en grand
+- **Pièce en grand** : interrupteur et luminosité, raccourcis de teinte, **scènes du pont** (celles créées dans l'appli Philips Hue : Veilleuse, Concentration…), puis les lampes une par une
+- **Roue des couleurs** (plein écran) : deux roues, Couleurs et Blancs. Chaque lampe est une pastille posée sur la roue ; on règle toute la pièce, ou seulement les lampes qu'on coche. La couleur ne rallume pas les lampes éteintes (sauf si tout est éteint)
+- **Options d'une lampe** (« ⋮ ») : la **renommer**, la **changer de pièce**, lancer ses **effets spéciaux** (bougie, feu de cheminée, scintillement… seulement sur les lampes qui en ont)
+- **Renommer une pièce** : toucher son nom
+- **Ordre des pièces** : bouton « Organiser » dans la liste, flèches monter / descendre (l'ordre est retenu sur le téléphone)
+- Les pastilles de couleur des lampes sont plus petites que les raccourcis de la pièce
+
+Technique : la couleur de chaque lampe est lue sur le pont (teinte / saturation ou température de blanc) ; les effets passent par l'API « v2 » du pont, le reste par l'API « v1 ».
+
 ## Nouveautés v3.1.1
 - **Maison plus compacte** : une pièce éteinte tient sur une ligne ; le curseur de luminosité n'apparaît que quand c'est allumé, et le pourcentage se lit sous le nom (« 70 % · 3 lampes sur 9 »). Lampes sur une ligne chacune, avec un interrupteur plus petit que celui de la pièce
 - **Curseurs fins partout** (Maison, Musique, Réglages, Programmation) : un trait de 4 dp et une petite poignée ronde, à la place des grosses barres
@@ -115,7 +127,8 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `Sliders.kt` | les curseurs fins de l'appli (une ou deux poignées) |
 | `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
 | `ScreenDj.kt` | onglet DJ : pad de couleurs, touches à maintenir |
-| `ScreenHome.kt` | onglet Maison : les lumières à la main, par pièce |
+| `ScreenHome.kt` | onglet Maison : la liste des pièces, leur ordre |
+| `ScreenRoom.kt` | une pièce en grand : scènes, lampes, options d'une lampe, roue des couleurs |
 | `ScreenAuto.kt` | onglet Programmation : liste et éditeur des automatismes |
 | `Automations.kt` | traduction d'un automatisme en programmes horaires du pont |
 | `ScreenSettings.kt` | les réglages |
