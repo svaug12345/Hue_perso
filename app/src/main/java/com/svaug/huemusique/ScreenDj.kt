@@ -12,6 +12,11 @@ import androidx.compose.ui.platform.LocalContext
 import kotlin.math.sqrt
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -86,7 +91,7 @@ fun DjScreen(model: Model, act: MainActivity) {
         view.keepScreenOn = true
         model.djVisible = true   // le clavier d'ordinateur pilote les lampes tant qu'on est ici
         DjKeys.model = model
-        onDispose { view.keepScreenOn = false; model.djVisible = false; DjKeys.clear(); DjKeys.chooseManual(false) }
+        onDispose { view.keepScreenOn = false; model.djVisible = false; DjKeys.clear(); DjKeys.chooseManual(false); DjKeys.chooseFreeze(false) }
     }
 
     if (!model.playing) {
@@ -123,8 +128,13 @@ fun DjScreen(model: Model, act: MainActivity) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     if (wide) {
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight()) { DjPad(model, act, wide = true) }
-            Box(Modifier.weight(1f).fillMaxHeight()) { KeyboardPanel(onClose = null) }
+            // Le clavier prend les deux tiers : ses touches doivent être assez grandes pour le doigt.
+            // « Clavier seul » lui donne tout l'écran ; « Avec le pad » ramène le pad à gauche.
+            var alone by rememberSaveable { mutableStateOf(false) }
+            if (!alone) Box(Modifier.weight(0.36f).fillMaxHeight()) { DjPad(model, act, wide = true) }
+            Box(Modifier.weight(0.64f).fillMaxHeight()) {
+                KeyboardPanel(onClose = null, toggleLabel = if (alone) "Avec le pad" else "Clavier seul") { alone = !alone }
+            }
         }
     } else {
         // Sur une tablette en portrait, on évite quand même que le pad s'étire sur toute la largeur
@@ -374,123 +384,124 @@ private fun HoldKey(label: String, latch: Boolean, modifier: Modifier, set: (Boo
 
 
 /**
- * Vue « clavier » : le clavier d'ordinateur dessiné à l'écran.
- *  - en haut : Android voit-il un clavier ? et la dernière touche reçue, avec son effet
- *  - dessous : les rangées utiles, chaque touche avec ce qu'elle déclenche ; une touche enfoncée s'allume
- * Les effets partent vraiment pendant qu'on regarde : c'est aussi un bon moyen d'apprendre la disposition.
+ * Vue « clavier » : le clavier d'ordinateur dessiné à l'écran, disposé COMME le vrai clavier.
+ *  - à gauche le bloc principal : chiffres (ambiances), rangée des couleurs, rangée solo, rangée beat, grandes touches
+ *  - à droite le pavé numérique (effets) et les flèches
+ * Chaque touche porte son nom et ce qu'elle fait ; elle s'allume quand on la tape, et se joue aussi au doigt.
+ * Sur un grand écran, le clavier remplit toute la hauteur sans défilement ; sur un téléphone, les deux blocs
+ * se mettent l'un sous l'autre et on fait défiler.
  */
 @Composable
-private fun KeyboardPanel(onClose: (() -> Unit)?) {
+private fun KeyboardPanel(onClose: (() -> Unit)?, toggleLabel: String? = null, onToggle: (() -> Unit)? = null) {
     // Android voit-il un clavier ? On regarde toutes les 1,5 s (il peut se connecter ou s'endormir à tout moment)
     var keyboard by remember { mutableStateOf(DjKeys.keyboardName()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1500); keyboard = DjKeys.keyboardName() } }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Jouer au clavier", style = MaterialTheme.typography.headlineSmall, color = SV.Ink, modifier = Modifier.weight(1f))
-            if (onClose != null) Chip("Retour au pad", false, onClose)   // pas de retour en deux colonnes : le pad est à côté
-        }
-        // Avec ou sans la musique (aussi sur la touche Retour arrière ⌫ du clavier)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Chip("Sans la musique", DjKeys.manual) { DjKeys.chooseManual(!DjKeys.manual) }
-            Text(
-                if (DjKeys.manual) "Seules les touches font réagir les lampes." else "Les touches s'ajoutent à la musique.",
-                style = MaterialTheme.typography.labelSmall, color = SV.Muted,
-            )
-        }
-        // ---- état de la liaison
-        if (keyboard != null) {
-            Text("Clavier relié : $keyboard", style = MaterialTheme.typography.labelMedium, color = SV.Teal)
-        } else {
-            Text(
-                "Aucun clavier relié au téléphone. Appaire-le en Bluetooth (sur un MX Keys : choisis un canal 1-2-3 libre, appui long jusqu'au clignotement, puis Bluetooth du téléphone).",
-                style = MaterialTheme.typography.labelMedium, color = SV.Warm,
-            )
-        }
-        // ---- dernière touche reçue
-        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(SV.Surface).padding(16.dp)) {
-            Text(
-                DjKeys.last ?: "Appuie sur une touche du clavier, ou touche-la ici au doigt : elle s'allume et son effet s'affiche.",
-                style = MaterialTheme.typography.titleMedium, color = if (DjKeys.last != null) SV.Ink else SV.Muted,
-            )
+    Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // ---- bandeau du haut : dernière touche (ou état du clavier) et les deux réglages
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    DjKeys.last ?: "Tape une touche, ou touche-la ici",
+                    style = MaterialTheme.typography.titleMedium, color = if (DjKeys.last != null) SV.Ink else SV.Muted, maxLines = 1,
+                )
+                Text(
+                    keyboard?.let { "Clavier relié : $it" } ?: "Aucun clavier relié : les touches se jouent au doigt",
+                    style = MaterialTheme.typography.labelSmall, color = if (keyboard != null) SV.Teal else SV.Warm, maxLines = 1,
+                )
+            }
+            if (toggleLabel != null && onToggle != null) Chip(toggleLabel, false, onToggle)
+            if (onClose != null) Chip("Pad", false, onClose)   // pas de retour en deux colonnes : le pad est à côté
         }
 
-        // ---- chiffres : ambiances
-        RowLabel("Chiffres du haut : ambiances")
-        KeyRow { for ((i, sc) in DjKeys.DIGIT_ROW.withIndex()) KeyCap("${i + 1}", null, sc, SV.Surface, Modifier.weight(1f)) }
-        Text(
-            Ambiances.builtIn.take(9).mapIndexed { i, a -> "${i + 1} ${a.name}" }.joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall, color = SV.Muted,
-        )
-
-        // ---- rangée du haut : couleurs (chaque touche a la couleur qu'elle envoie)
-        RowLabel("Rangée A Z E R T Y… : appui bref = flash de la couleur ; tenue = cette teinte, en rythme")
-        KeyRow {
-            for ((i, sc) in DjKeys.COLOR_ROW.withIndex())
-                KeyCap("AZERTYUIOP"[i].toString(), null, sc, Color.hsv(DjKeys.HUES[i], 0.85f, 0.75f), Modifier.weight(1f))
-        }
-
-        // ---- rangée du milieu : une lampe par touche
-        RowLabel("Rangée Q S D F… : une lampe par touche (les autres au noir)")
-        KeyRow { for ((i, sc) in DjKeys.SOLO_ROW.withIndex()) KeyCap("QSDFGHJKLM"[i].toString(), "${i + 1}", sc, SV.Surface, Modifier.weight(1f)) }
-
-        // ---- rangée du bas : un « beat » par lampe
-        RowLabel("Rangée W X C V… : beat, un coup sec à fond sur une lampe (rappuie pour battre le rythme)")
-        KeyRow { for ((i, sc) in DjKeys.BEAT_ROW.withIndex()) KeyCap("WXCVBN,;:!"[i].toString(), "${i + 1}", sc, SV.Surface, Modifier.weight(1f)) }
-
-        // ---- pavé numérique : les effets, dessinés comme sur le clavier
-        RowLabel("Pavé numérique : effets (tant que la touche est enfoncée)")
-        val pad = listOf(
-            listOf(Triple("7", "Flash", 71), Triple("8", "Strobo", 72), Triple("9", "Noir", 73), Triple("−", "Lumin. −", 74)),
-            listOf(Triple("4", "Vague", 75), Triple("5", "Arc-en-ciel", 76), Triple("6", "Éclairs", 77), Triple("+", "Lumin. +", 78)),
-            listOf(Triple("1", "Cœur", 79), Triple("2", "Sirène", 80), Triple("3", "—", 81), Triple("Entrée", "Impact", 96)),
-            listOf(Triple("0", "Flash", 82), Triple(".", "Relâcher", 83), Triple("Échap", "Relâcher", 1), Triple("Tab", "Tempo", 15)),
-        )
-        for (line in pad) KeyRow { for ((key, what, sc) in line) KeyCap(key, what, sc, SV.Surface, Modifier.weight(1f), tall = true) }
-
-        // ---- les deux grandes touches, faciles à trouver sans regarder
-        RowLabel("Grandes touches")
-        KeyRow {
-            KeyCap("Espace", "Strobo", 57, SV.Surface, Modifier.weight(2f), tall = true)
-            KeyCap("Entrée", "Impact : toutes ensemble", 28, SV.Surface, Modifier.weight(1.4f), tall = true)
-        }
-
-        // ---- flèches
-        RowLabel("Flèches")
-        KeyRow {
-            KeyCap("←", "Effet préc.", 105, SV.Surface, Modifier.weight(1f), tall = true)
-            KeyCap("→", "Effet suiv.", 106, SV.Surface, Modifier.weight(1f), tall = true)
-            KeyCap("↑", "Lumin. +", 103, SV.Surface, Modifier.weight(1f), tall = true)
-            KeyCap("↓", "Lumin. −", 108, SV.Surface, Modifier.weight(1f), tall = true)
+        // ---- le clavier lui-même
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Assez de place pour tout montrer d'un coup (tablette) ? Sinon on empile et on fait défiler (téléphone).
+            val big = maxWidth >= 560.dp && maxHeight >= 300.dp
+            if (big) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(2.5f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) { MainBlock(big = true) }
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) { NumBlock(big = true) }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    MainBlock(big = false)
+                    Spacer(Modifier.height(8.dp))
+                    NumBlock(big = false)
+                }
+            }
         }
     }
 }
 
+/** Une rangée de touches : sur grand écran les rangées se partagent la hauteur, sinon elles font 50 dp. */
 @Composable
-private fun RowLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = SV.Teal, modifier = Modifier.padding(top = 10.dp))
+private fun ColumnScope.BoardRow(big: Boolean, content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().then(if (big) Modifier.weight(1f) else Modifier.height(50.dp)),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), content = content,
+    )
 }
 
-/** Une rangée de touches qui se partagent la largeur de l'écran. */
+/** Le bloc principal du clavier, rangée par rangée, de haut en bas comme sur le vrai. */
 @Composable
-private fun KeyRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), content = content)
+private fun ColumnScope.MainBlock(big: Boolean) {
+    // Chiffres : les ambiances (le nom est écrit sous le chiffre quand il y a la place)
+    BoardRow(big) {
+        for ((i, sc) in DjKeys.DIGIT_ROW.withIndex())
+            KeyCap("${i + 1}", if (big) Ambiances.builtIn.getOrNull(i)?.name else "Amb.", sc, SV.Surface, big)
+        KeyCap("⌫", if (DjKeys.manual) "Avec musique" else "Sans musique", 14, if (DjKeys.manual) SV.TealSoft else SV.Surface, big, 1.4f)
+    }
+    // A Z E R T Y… : chaque touche a la couleur qu'elle envoie
+    BoardRow(big) {
+        KeyCap("Tab", "Tempo", 15, SV.Surface, big, 1.3f)
+        for ((i, sc) in DjKeys.COLOR_ROW.withIndex())
+            KeyCap("AZERTYUIOP"[i].toString(), null, sc, Color.hsv(DjKeys.HUES[i], 0.85f, 0.72f), big)
+    }
+    // Q S D F… : une lampe en solo
+    BoardRow(big) {
+        for ((i, sc) in DjKeys.SOLO_ROW.withIndex()) KeyCap("QSDFGHJKLM"[i].toString(), if (big) "Solo ${i + 1}" else "S${i + 1}", sc, SV.Surface, big)
+        KeyCap("Entrée", "Impact", 28, SV.Raised, big, 1.6f)
+    }
+    // W X C V… : un beat sur une lampe
+    BoardRow(big) {
+        for ((i, sc) in DjKeys.BEAT_ROW.withIndex()) KeyCap("WXCVBN,;:!"[i].toString(), if (big) "Beat ${i + 1}" else "B${i + 1}", sc, SV.Surface, big)
+    }
+    // Les grandes touches du bas
+    BoardRow(big) {
+        KeyCap("Échap", "Relâcher", 1, SV.Surface, big, 1.2f)
+        KeyCap("Espace", if (DjKeys.frozen) "LUMIÈRE FIGÉE — appuie pour relancer" else "Figer la lumière", 57, if (DjKeys.frozen) SV.Warm else SV.Raised, big, 6f, dark = DjKeys.frozen)
+        KeyCap("←", "Effet", 105, SV.Surface, big)
+        KeyCap("→", "Effet", 106, SV.Surface, big)
+    }
+}
+
+/** Le pavé numérique : les effets, disposés comme sur le clavier, puis la luminosité. */
+@Composable
+private fun ColumnScope.NumBlock(big: Boolean) {
+    val pad = listOf(
+        listOf(Triple("7", "Flash", 71), Triple("8", "Strobo", 72), Triple("9", "Noir", 73)),
+        listOf(Triple("4", "Vague", 75), Triple("5", "Arc-en-ciel", 76), Triple("6", "Éclairs", 77)),
+        listOf(Triple("1", "Cœur", 79), Triple("2", "Sirène", 80), Triple("Entrée", "Impact", 96)),
+        listOf(Triple("0", "Flash", 82), Triple(".", "Relâcher", 83), Triple("↑", "Lumin. +", 103)),
+        listOf(Triple("−", "Lumin. −", 74), Triple("+", "Lumin. +", 78), Triple("↓", "Lumin. −", 108)),
+    )
+    for (line in pad) BoardRow(big) { for ((key, what, sc) in line) KeyCap(key, what, sc, SV.Surface, big) }
 }
 
 /**
- * Une touche dessinée : son nom, éventuellement ce qu'elle fait dessous.
- * sc = sa position sur le clavier ; quand cette touche est enfoncée, elle passe en turquoise avec un contour blanc.
+ * Une touche dessinée : son nom en gros, ce qu'elle fait dessous.
+ * sc = sa position sur le clavier ; enfoncée (au clavier ou au doigt), elle passe en turquoise avec un contour blanc.
+ * w = sa largeur par rapport aux autres touches de la rangée ; dark = texte foncé (sur un fond clair).
  */
 @Composable
-private fun KeyCap(key: String, what: String?, sc: Int, color: Color, modifier: Modifier, tall: Boolean = false) {
+private fun RowScope.KeyCap(key: String, what: String?, sc: Int, color: Color, big: Boolean, w: Float = 1f, dark: Boolean = false) {
     val down = DjKeys.pressed[sc] == true
+    val ink = if (down || dark) SV.OnTeal else SV.Ink
     Column(
-        modifier.height(if (tall) 54.dp else 40.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.weight(w).fillMaxHeight().clip(RoundedCornerShape(if (big) 14.dp else 10.dp))
             .background(if (down) SV.Teal else color)
-            .then(if (down) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)
+            .then(if (down) Modifier.border(2.dp, Color.White, RoundedCornerShape(if (big) 14.dp else 10.dp)) else Modifier)
             // La touche dessinée se joue aussi au doigt : effet tant que le doigt reste posé, comme sur le vrai clavier
             .pointerInput(sc) {
                 awaitEachGesture {
@@ -502,7 +513,10 @@ private fun KeyCap(key: String, what: String?, sc: Int, color: Color, modifier: 
             },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Text(key, style = MaterialTheme.typography.labelMedium, color = if (down) SV.OnTeal else SV.Ink, maxLines = 1)
-        if (what != null) Text(what, fontSize = 9.sp, color = if (down) SV.OnTeal else SV.Muted, maxLines = 1)
+        Text(key, fontSize = if (big) 18.sp else 13.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1)
+        if (what != null) Text(
+            what, fontSize = if (big) 12.sp else 9.sp, color = if (down || dark) SV.OnTeal else SV.Muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp),
+        )
     }
 }

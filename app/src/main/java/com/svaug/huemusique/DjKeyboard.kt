@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
  * Disposition :
  *  - pavé numérique  : 7 Flash · 8 Strobo · 9 Noir · 4 Vague · 5 Arc-en-ciel · 6 Éclairs · 1 Cœur · 2 Sirène
  *                      0 Flash · + / − = luminosité · point = tout relâcher
- *  - Espace = Strobo · Entrée = Impact (toutes les lampes claquent ensemble) · Tab = battre le tempo
+ *  - Espace = figer la lumière (un appui fige, un autre relance) · Entrée = Impact (toutes les lampes claquent ensemble) · Tab = battre le tempo
  *  - rangée A Z E R T Y U I O P : dix couleurs. Appui bref = flash de cette couleur ; touche tenue = les lampes
  *    restent dans cette teinte EN GARDANT le rythme ; deux touches = deux couleurs, une lampe sur deux
  *  - rangée Q S D F G H J K L M : jouer les lampes une par une (solo), plusieurs touches = plusieurs lampes
@@ -52,7 +52,7 @@ object DjKeys {
         BEAT_ROW.indexOf(sc).let { if (it >= 0) return "beat sur la lampe ${it + 1}" }
         DIGIT_ROW.indexOf(sc).let { if (it >= 0) return "ambiance ${Ambiances.builtIn.getOrNull(it)?.name ?: "—"}" }
         return when (sc) {
-            71, 82 -> "Flash"; 72, 57 -> "Strobo"; 73 -> "Noir"; 75 -> "Vague"; 76 -> "Arc-en-ciel"; 77 -> "Éclairs"
+            71, 82 -> "Flash"; 72 -> "Strobo"; 57 -> if (frozen) "relancer la lumière" else "figer la lumière"; 73 -> "Noir"; 75 -> "Vague"; 76 -> "Arc-en-ciel"; 77 -> "Éclairs"
             79 -> "Cœur"; 80 -> "Sirène"; 28, 96 -> "Impact (toutes les lampes ensemble)"; 15 -> "battre le tempo"
             78, 103 -> "luminosité +"; 74, 108 -> "luminosité −"
             105 -> "effet précédent"; 106 -> "effet suivant"; 83, 1 -> "tout relâcher"
@@ -149,6 +149,11 @@ object DjKeys {
         private set
     fun chooseManual(on: Boolean) { manual = on; Dj.manual = on }
 
+    /** Lumière figée (barre d'espace, voir Dj.freeze) : même principe, un état Compose recopié dans le moteur. */
+    var frozen by mutableStateOf(false)
+        private set
+    fun chooseFreeze(on: Boolean) { frozen = on; Dj.freeze = on }
+
     /** Le modèle de l'appli, renseigné par l'onglet DJ : sert aux touches dessinées à l'écran. */
     var model: Model? = null
 
@@ -166,7 +171,7 @@ object DjKeys {
         // ---- touches à maintenir : actives tant que la touche est enfoncée
         when (sc) {
             71, 82 -> { Dj.flash = down; return true }          // pavé 7, pavé 0
-            72, 57 -> { Dj.strobe = down; return true }         // pavé 8, Espace
+            72 -> { Dj.strobe = down; return true }             // pavé 8
             73 -> { Dj.black = down; return true }              // pavé 9
             75 -> { Dj.wave = down; return true }               // pavé 4
             76 -> { Dj.rainbow = down; return true }            // pavé 5
@@ -215,6 +220,7 @@ object DjKeys {
                 val i = (all.indexOf(model.mode) + (if (sc == 106) 1 else -1) + all.size) % all.size
                 model.chooseAuto(false); model.chooseMode(all[i])
             }
+            sc == 57 -> { if (first) chooseFreeze(!frozen) }                                           // Espace : figer / relancer la lumière
             sc == 14 -> { if (first) chooseManual(!manual) }                                           // Retour arrière : avec / sans la musique
             sc == 83 || sc == 1 -> { if (first) clear() }                                              // point du pavé, Échap
             else -> return false

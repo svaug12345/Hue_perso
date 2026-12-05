@@ -122,6 +122,12 @@ object Dj {
      * (Volontairement pas remis à zéro par reset() : c'est un réglage, pas une touche tenue.)
      */
     @Volatile var manual = false
+    /**
+     * Lumière figée (barre d'espace) : les lampes gardent exactement la couleur et la luminosité qu'elles avaient
+     * au moment de l'appui, la musique n'y change plus rien. Un nouvel appui les relâche. Les autres touches
+     * continuent d'agir par-dessus, puis la lumière revient à l'image figée.
+     */
+    @Volatile var freeze = false
     /** Le téléphone vient d'être secoué : flash blanc jusqu'à cet instant (ms). */
     @Volatile var shakeUntil = 0L
 
@@ -160,6 +166,8 @@ class LightShow(
     private val BEAT_MS = 260L
     /** Dernier coup déjà pris en compte pour chaque lampe (pour repérer un nouvel appui). */
     private val beatSeen = LongArray(32)
+    /** L'image figée (barre d'espace) : teinte, saturation, luminosité et extinction de chaque lampe à l'instant de l'appui. */
+    private var frozen: IntArray? = null
     /** Durée d'un battement (ms), donnée par le tempo détecté ou tapé. */
     @Volatile var beatMs = 500L
     /** Appelé si le flux du mode fluide s'interrompt. */
@@ -350,16 +358,27 @@ class LightShow(
                 }
                 Mode.EXPLOSION -> explosion(f, n, p)
             }
+            // Lumière figée : au premier passage on photographie l'état des lampes, ensuite on le remet à chaque image
+            if (Dj.freeze) {
+                val snap = frozen ?: IntArray(n * 4).also { a ->
+                    for (i in 0 until n) { val t = targets[i]; a[i * 4] = t.hue; a[i * 4 + 1] = t.sat; a[i * 4 + 2] = t.bri; a[i * 4 + 3] = if (t.off) 1 else 0 }
+                    frozen = a
+                }
+                for (i in 0 until n) {
+                    val t = targets[i]
+                    t.hue = snap[i * 4]; t.sat = snap[i * 4 + 1]; t.bri = snap[i * 4 + 2]; t.off = snap[i * 4 + 3] == 1; t.tt = 2
+                }
+            } else frozen = null
             // Mode « sans la musique » : on efface ce que la musique vient de décider et on pose une veilleuse fixe
             // (≈ 6 % de luminosité, couleurs de la palette). Les commandes DJ s'appliquent ensuite par-dessus.
-            if (Dj.manual) for (i in 0 until n) {
+            if (Dj.manual && !Dj.freeze) for (i in 0 until n) {
                 val t = targets[i]
                 val k = i % size
                 t.hue = degToHue(p.hues[k].toFloat()); t.sat = p.sats[k]
                 t.bri = 16; t.off = false; t.tt = 2
             }
             applyDj(n, now)
-            if (!Dj.manual) whiteLamps(n, now)
+            if (!Dj.manual && !Dj.freeze) whiteLamps(n, now)
             val t0 = targets[0]
             screenColor = Color.HSVToColor(
                 floatArrayOf(t0.hue * 360f / 65535f, t0.sat / 254f, 0.35f + 0.65f * t0.bri / 254f)
@@ -580,7 +599,7 @@ class LightShow(
         // On résume l'état des commandes en un seul nombre ; s'il change, c'est qu'une commande a bougé.
         val sig = java.util.Objects.hash(
             d.solo, d.black, d.flash || now < d.shakeUntil, d.strobe, d.touching, d.touching2, d.wave, d.lockHue >= 0f,
-            d.rainbow, d.storm, d.heart, d.siren, d.keyHue, d.keyHue2, now < d.hitUntil, impact, pulse, d.manual,
+            d.rainbow, d.storm, d.heart, d.siren, d.keyHue, d.keyHue2, now < d.hitUntil, impact, pulse, d.manual, d.freeze,
         )
         if (sig != lastDjSig) {
             lastDjSig = sig

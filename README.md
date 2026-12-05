@@ -7,6 +7,12 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.11.0 — clavier à l'écran refait, lumière figée
+- **Clavier dessiné refait** (`KeyboardPanel`, `MainBlock`, `NumBlock` dans `ScreenDj.kt`) : disposé comme le vrai clavier (bloc principal à gauche, pavé numérique à droite), sans titres de sections ; sur tablette il remplit toute la hauteur sans défilement, touches larges avec leur effet écrit dessous ; sur téléphone les deux blocs s'empilent et défilent.
+- Tablette en paysage : pad 36 % / clavier 64 %, bouton « Clavier seul » pour donner tout l'écran au clavier.
+- **Barre d'espace = figer la lumière** (`Dj.freeze`) : un appui fige les lampes dans leur état du moment, un autre relance ; les autres touches agissent par-dessus. Le strobo reste sur le 8 du pavé. Puce « Figer » dans l'onglet DJ.
+- Retour utilisateur (photo tablette, 5 déc.) : l'ancienne vue clavier était une longue liste étirée, peu lisible.
+
 ## Nouveautés v3.10.0 — tablette
 - **Orientation** : portrait verrouillé sur téléphone seulement (`MainActivity.onCreate`, petit côté < 600 dp) ; sur tablette l'appli tourne librement (verrou retiré du manifeste).
 - **Largeur** : les écrans Musique, Maison, Programmes, pièce, réglages, matériel et accueil sont limités à 720 dp et centrés (`Centered` dans `MainActivity.kt`).
