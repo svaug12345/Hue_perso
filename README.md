@@ -7,6 +7,16 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.3.0
+- **Scènes en tuiles** : chaque scène du pont est une tuile à ses couleurs (plus de simples textes). Interrupteur **Animées** : le pont fait varier lentement les couleurs de la scène entre les lampes
+- **Animations** : des couleurs qui varient doucement dans une pièce (Noël, Feu, Coucher de soleil, Océan, Forêt…), trois vitesses, et **✨ Décrire** : l'IA invente les couleurs (« ambiance Noël », « aurore boréale »). C'est le **pont** qui exécute l'animation (une scène « Animation : … » par pièce y est enregistrée et réécrite à chaque fois) : elle continue téléphone éteint, et « Arrêter » la fige
+- **Accessoires** (interrupteurs, détecteurs) : dans chaque pièce et en bas de la liste Maison — niveau de pile, dernier appui, modèle, renommage. Ce que fait chaque bouton se règle encore dans l'appli Philips Hue
+- **Séparateurs entre les pièces** : en mode « Organiser », le trait à droite d'une pièce ajoute ou retire un séparateur au-dessus d'elle ; on peut lui donner un titre (« Étage »…)
+- **Sélecteur de pièce** : pour ranger une lampe dans une autre pièce, et pour le « Où » d'un automatisme. Partout où l'on choisit une pièce (y compris « Qui danse ? »), l'ordre et les séparateurs sont ceux de la liste Maison
+- « Tout en crème » est retiré ; « Tout éteindre » passe à droite du titre (visible seulement si quelque chose est allumé)
+
+Technique : couleurs des scènes, animations et accessoires passent par l'API « v2 » du pont (lue sur un fil à part, au plus toutes les 30 s).
+
 ## Nouveautés v3.2.0 — l'onglet Maison refait
 Inspiré des fonctions de l'appli Philips Hue (pas de son dessin : l'appli garde la charte SV).
 - **Liste des pièces** : une ligne par pièce ; la carte d'une pièce allumée **prend la teinte de ses lampes**. Toucher une pièce l'ouvre en grand
@@ -128,7 +138,8 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
 | `ScreenDj.kt` | onglet DJ : pad de couleurs, touches à maintenir |
 | `ScreenHome.kt` | onglet Maison : la liste des pièces, leur ordre |
-| `ScreenRoom.kt` | une pièce en grand : scènes, lampes, options d'une lampe, roue des couleurs |
+| `ScreenRoom.kt` | une pièce en grand : scènes, animations, lampes, options d'une lampe, roue des couleurs |
+| `RoomParts.kt` | briques partagées : tuile colorée, sélecteur de pièce, accessoires |
 | `ScreenAuto.kt` | onglet Programmation : liste et éditeur des automatismes |
 | `Automations.kt` | traduction d'un automatisme en programmes horaires du pont |
 | `ScreenSettings.kt` | les réglages |

@@ -682,16 +682,32 @@ class Model private constructor(private val app: Context) {
                 ui.post { loadError = "Impossible de lire les lampes : ${e.message ?: "le pont ne répond pas"}" }
                 return@execute
             }
-            // Scènes, effets, accessoires : un plus. S'ils échouent, la page Maison marche quand même.
+            loadExtras(br)
+        }
+    }
+
+    @Volatile private var extrasAt = 0L
+
+    /**
+     * Scènes, effets, accessoires : un plus (s'ils échouent, la page Maison marche quand même).
+     * Ça représente sept lectures sur le pont : on les fait sur un fil À PART, pour ne pas retarder
+     * les ordres aux lampes, et au plus une fois toutes les 30 secondes (ces informations bougent peu).
+     */
+    private fun loadExtras(br: HueBridge, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - extrasAt < 30_000) return
+        extrasAt = now
+        Thread {
             val sc = try { br.scenes() } catch (e: Exception) { null }
             val info = try { br.v2Info() } catch (e: Exception) { null }
             if (info != null) v2 = info
+            if (sc == null && info == null) extrasAt = 0L   // rien n'a marché : on réessaiera à la prochaine occasion
             ui.post {
                 // Chaque scène reçoit son identifiant v2 et ses couleurs (pour la dessiner et l'animer)
                 if (sc != null) scenes = sc.map { x -> info?.sceneExtra?.get(x.id)?.let { x.copy(rid = it.first, colors = it.second) } ?: x }
                 if (info != null) { fx = info.fx; accessories = info.accessories }
             }
-        }
+        }.start()
     }
 
     /** Relit l'état des lampes un peu plus tard (le temps qu'une scène ou un effet se mette en place). */
@@ -968,6 +984,7 @@ class Model private constructor(private val app: Context) {
         io.execute {
             try { br.setEffect(f, effect) } catch (e: Exception) { ui.post { say("La lampe a refusé cet effet.") } }
         }
+        extrasAt = 0L   // l'effet en cours a changé : à relire au prochain passage
         reloadSoon()
     }
 
