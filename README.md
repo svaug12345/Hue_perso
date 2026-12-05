@@ -7,6 +7,16 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.4.0
+- **Animations corrigées** : le pont refusait la scène d'animation (« Light action targets not matching lights in referenced group ») parce qu'elle ne visait que les lampes joignables. Elle vise maintenant **toutes** les lampes de la pièce, chacune ne recevant que ce qu'elle sait faire
+- **Boutons des interrupteurs variateurs** (fiche d'un accessoire → « Régler les boutons ici ») : pièce commandée, bouton I (rallumer comme avant, lumière crème ou une scène), bouton O (éteindre ou une scène), boutons du milieu = luminosité
+  - Des « règles » nommées `HM<capteur>:…` sont écrites dans le pont ; le réglage fait dans l'appli Philips Hue est **mis en pause, pas effacé**. Éteindre « Régler les boutons ici » retire les règles et le rétablit
+  - Limite connue : un interrupteur réglé il y a longtemps par d'anciennes règles Philips pourrait répondre deux fois
+- **Accessoires par pièce** : la fiche d'un accessoire permet de le ranger dans une pièce ; dans une pièce, « + Ajouter un interrupteur à cette pièce »
+- **Organiser les scènes et les animations** (bouton « Organiser » dans une pièce) : changer l'ordre, supprimer. Supprimer une scène l'efface du pont (donc aussi de l'appli Philips Hue) ; les animations sont une liste propre à l'appli, avec « Rétablir les animations d'origine »
+- Une animation inventée par l'IA devient une tuile, qu'on peut relancer, déplacer ou supprimer
+- Lampe injoignable : simplement « Injoignable »
+
 ## Nouveautés v3.3.0
 - **Scènes en tuiles** : chaque scène du pont est une tuile à ses couleurs (plus de simples textes). Interrupteur **Animées** : le pont fait varier lentement les couleurs de la scène entre les lampes
 - **Animations** : des couleurs qui varient doucement dans une pièce (Noël, Feu, Coucher de soleil, Océan, Forêt…), trois vitesses, et **✨ Décrire** : l'IA invente les couleurs (« ambiance Noël », « aurore boréale »). C'est le **pont** qui exécute l'animation (une scène « Animation : … » par pièce y est enregistrée et réécrite à chaque fois) : elle continue téléphone éteint, et « Arrêter » la fige
