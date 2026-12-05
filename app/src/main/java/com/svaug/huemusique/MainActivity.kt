@@ -43,7 +43,7 @@ import androidx.core.content.ContextCompat
 /**
  * L'unique écran Android de l'appli. Il ne contient presque rien :
  *  - les demandes d'autorisation à Android (micro, notification, son du téléphone, dictée)
- *  - l'ossature : accueil si pas de pont, sinon les trois onglets Musique / DJ / Maison
+ *  - l'ossature : accueil si pas de pont, sinon les quatre onglets Musique / DJ / Maison / Programmation
  * Les écrans eux-mêmes sont dans Screen*.kt, l'état dans Model.kt, le spectacle dans ShowEngine.kt.
  */
 class MainActivity : ComponentActivity() {
@@ -158,7 +158,7 @@ fun App(model: Model, act: MainActivity) {
     val snack = remember { SnackbarHostState() }
     val msg = model.message
     LaunchedEffect(msg) { if (msg != null) snack.showSnackbar(msg.text) }
-    // Onglet affiché : 0 = Musique, 1 = DJ, 2 = Maison (retenu si l'écran tourne ou si Android recrée l'appli)
+    // Onglet affiché : 0 = Musique, 1 = DJ, 2 = Maison, 3 = Programmation (retenu si l'écran tourne ou si Android recrée l'appli)
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Box(Modifier.fillMaxSize().background(SV.Bg)) {
@@ -167,6 +167,11 @@ fun App(model: Model, act: MainActivity) {
             model.bridge == null || model.pair.step != PairStep.IDLE -> {
                 BackHandler(enabled = model.bridge != null) { model.closePairing() }
                 Onboarding(model)
+            }
+            // L'éditeur d'automatisme prend tout l'écran ; le retour d'Android le referme sans enregistrer
+            model.editingAuto != null -> {
+                BackHandler { model.editingAuto = null }
+                AutoEditor(model)
             }
             model.showSettings -> {
                 BackHandler { model.showSettings = false }
@@ -183,7 +188,8 @@ fun App(model: Model, act: MainActivity) {
                         when (tab) {
                             0 -> MusicScreen(model, act)
                             1 -> DjScreen(model, act)
-                            else -> HomeScreen(model)
+                            2 -> HomeScreen(model)
+                            else -> AutoScreen(model)
                         }
                     }
                 }
@@ -214,5 +220,6 @@ private fun Tabs(tab: Int, onTab: (Int) -> Unit) {
         NavigationBarItem(tab == 0, { onTab(0) }, { Icon(Ic.Music, null) }, label = { Text("Musique") }, colors = colors)
         NavigationBarItem(tab == 1, { onTab(1) }, { Icon(Ic.Eq, null) }, label = { Text("DJ") }, colors = colors)
         NavigationBarItem(tab == 2, { onTab(2) }, { Icon(Ic.Bulb, null) }, label = { Text("Maison") }, colors = colors)
+        NavigationBarItem(tab == 3, { onTab(3) }, { Icon(Ic.Clock, null) }, label = { Text("Programmes", maxLines = 1) }, colors = colors)
     }
 }

@@ -15,7 +15,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,36 +66,56 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * L'onglet Musique : tout ce qu'il faut pour une soirée, sur un seul écran et sans réglage technique.
+ * L'onglet Musique : tout ce qu'il faut pour une soirée.
  *   en haut   : qui danse (pièces / lampes) et la roue des réglages
- *   au centre : la scène — elle montre ce que font les lampes, et on la tape en rythme pour caler le tempo
- *   dessous   : les ambiances (un geste), puis l'effet et les couleurs pour ajuster
- *   en bas    : Lancer / Arrêter, et « Crème »
+ *   la scène  : elle montre ce que font les lampes, et on la tape en rythme pour caler le tempo
+ *   dessous   : les ambiances (un geste), puis l'effet, les couleurs et la luminosité pour ajuster
+ *   en bas    : Lancer / Arrêter et « Crème », toujours visibles
+ *
+ * Tout est en GRILLES sur une page qui défile de haut en bas : on voit tous les choix d'un coup,
+ * sans jamais avoir à faire glisser une rangée sur le côté.
  */
 @Composable
 fun MusicScreen(model: Model, act: MainActivity) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Petit écran : la scène prend une hauteur fixe et la page défile, au lieu de tout écraser
-        val compact = maxHeight < 640.dp
-        Column(if (compact) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Header(model)
-            Stage(
-                model,
-                (if (compact) Modifier.height(220.dp) else Modifier.weight(1f))
-                    .fillMaxWidth().padding(horizontal = 20.dp),
-            )
-            AmbianceRow(model)
-            EffectRow(model)
-            PaletteRow(model)
-            PlayBar(model, act)
+            Stage(model, Modifier.fillMaxWidth().height(230.dp).padding(horizontal = 20.dp))
+            AmbianceGrid(model)
+            EffectChips(model)
+            PaletteGrid(model)
+            BrightnessBar(model)
+            Spacer(Modifier.height(20.dp))
+        }
+        // Filet discret : la page défile SOUS la barre du bas
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(SV.Line))
+        PlayBar(model, act)
+    }
+}
+
+/**
+ * Une grille simple : les éléments sont rangés par lignes de `columns` cases de même largeur.
+ * (Pas de défilement propre : la grille prend sa hauteur naturelle dans la page.)
+ */
+@Composable
+fun <T> Grid(items: List<T>, columns: Int, gap: Dp, modifier: Modifier = Modifier, cell: @Composable (T) -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+        for (line in items.chunked(columns)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (item in line) Box(Modifier.weight(1f)) { cell(item) }
+                // Dernière ligne incomplète : des cases vides gardent les autres à la bonne largeur
+                repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }
@@ -303,7 +324,7 @@ fun RowTitle(title: String, action: (@Composable () -> Unit)? = null) {
 
 /** Les ambiances : une carte = un effet + des couleurs + une luminosité, appliqués d'un geste. */
 @Composable
-private fun AmbianceRow(model: Model) {
+private fun AmbianceGrid(model: Model) {
     var naming by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Ambiance?>(null) }
 
@@ -318,41 +339,37 @@ private fun AmbianceRow(model: Model) {
             Text("Décrire", style = MaterialTheme.typography.labelMedium, color = SV.Teal)
         }
     }
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.padding(top = 4.dp),
-    ) {
-        items(model.allAmbiances()) { a ->
+    // null = la case « Garder celle-ci », toujours la dernière
+    val cells: List<Ambiance?> = model.allAmbiances() + listOf(null)
+    Grid(cells, columns = 3, gap = 10.dp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) { a ->
+        val shape = RoundedCornerShape(18.dp)
+        if (a == null) {
+            // Garder les réglages du moment comme une ambiance à soi
+            Column(
+                Modifier.fillMaxWidth().height(68.dp).clip(shape).border(1.5.dp, SV.Line, shape).clickable { naming = true },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(Icons.Filled.Add, null, Modifier.size(20.dp), tint = SV.Muted)
+                Text("Garder celle-ci", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
+            }
+        } else {
             val active = model.isActive(a)
             Box(
-                Modifier.size(width = 122.dp, height = 76.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                Modifier.fillMaxWidth().height(68.dp).clip(shape)
                     .background(Brush.linearGradient(a.palette.colors(0.85f).let { if (it.size < 2) it + it else it }))
                     // Voile sombre en bas pour que le texte reste lisible sur n'importe quelle couleur
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
-                    .then(if (active) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(20.dp)) else Modifier)
+                    .then(if (active) Modifier.border(2.5.dp, Color.White, shape) else Modifier)
                     .combinedClickable(
                         onClick = { model.applyAmbiance(a) },
                         // Appui long sur une ambiance à soi : la supprimer
                         onLongClick = if (a.custom) ({ toDelete = a }) else null,
                     ),
             ) {
-                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 9.dp)) {
+                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 7.dp)) {
                     Text(a.name, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(a.mode.label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                    Text(a.mode.label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
                 }
-            }
-        }
-        // Dernière carte : garder les réglages du moment comme une ambiance à soi
-        item {
-            Column(
-                Modifier.size(width = 122.dp, height = 76.dp).clip(RoundedCornerShape(20.dp))
-                    .border(1.5.dp, SV.Line, RoundedCornerShape(20.dp)).clickable { naming = true },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(Icons.Filled.Add, null, tint = SV.Muted)
-                Text("Garder celle-ci", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
             }
         }
     }
@@ -404,63 +421,79 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 /** L'effet : cinq façons de danser, plus « Enchaîner » qui les fait tourner toutes seules. */
 @Composable
-private fun EffectRow(model: Model) {
+private fun EffectChips(model: Model) {
     RowTitle("Effet")
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 4.dp),
+    // FlowRow : les puces passent à la ligne quand il n'y a plus de place (rien à faire glisser)
+    FlowRow(
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(Mode.values().toList()) { m ->
+        for (m in Mode.values()) {
             Chip(m.label, model.mode == m && !model.autoChain) { model.chooseAuto(false); model.chooseMode(m) }
         }
-        item { Chip("Enchaîner", model.autoChain) { model.chooseAuto(!model.autoChain) } }
+        Chip("Enchaîner", model.autoChain) { model.chooseAuto(!model.autoChain) }
     }
-    // Une ligne d'explication, toujours à la même place (2 lignes réservées pour que rien ne saute)
     Text(
         if (!model.autoChain) model.mode.short
         else "L'appli change d'effet toute seule, comme un DJ." + if (model.playing) " En ce moment : ${model.mode.label}." else "",
-        style = MaterialTheme.typography.labelSmall, color = SV.Muted, minLines = 2, maxLines = 2,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+        style = MaterialTheme.typography.labelSmall, color = SV.Muted,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
     )
 }
 
-/** Les couleurs : un disque par assortiment. */
+/** Les couleurs : tous les assortiments visibles d'un coup, un disque chacun. */
 @Composable
-private fun PaletteRow(model: Model) {
+private fun PaletteGrid(model: Model) {
     RowTitle("Couleurs")
     // La palette "à part" (inventée par l'IA ou venue d'une ambiance) passe en tête, avec le numéro -1
     val list = buildList {
         model.extraPalette?.let { add(-1 to it) }
         Palettes.all.forEachIndexed { i, p -> add(i to p) }
     }
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.padding(top = 4.dp),
-    ) {
-        items(list) { (i, p) ->
-            val sel = model.paletteIdx == i
-            Column(
-                Modifier.width(66.dp).clip(RoundedCornerShape(14.dp)).clickable { model.pickPalette(i) }.padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier.size(50.dp)
-                        .then(if (sel) Modifier.border(2.5.dp, SV.Teal, CircleShape) else Modifier)
-                        .padding(5.dp).clip(CircleShape)
-                        // Dégradé "en camembert" : on voit toutes les couleurs de l'assortiment d'un coup d'œil
-                        .background(Brush.sweepGradient(p.colors().let { it + it.first() })),
-                )
-                Text(
-                    // Les noms longs sont raccourcis : « Club (rouge et bleu) » → « Club »
-                    p.name.substringBefore(" ("), style = MaterialTheme.typography.labelSmall,
-                    color = if (sel) SV.Ink else SV.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
+    Grid(list, columns = 4, gap = 4.dp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp)) { (i, p) ->
+        val sel = model.paletteIdx == i
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .background(if (sel) SV.Surface else Color.Transparent)
+                .clickable { model.pickPalette(i) }.padding(vertical = 8.dp, horizontal = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier.size(50.dp)
+                    .then(if (sel) Modifier.border(2.5.dp, SV.Teal, CircleShape) else Modifier)
+                    .padding(5.dp).clip(CircleShape)
+                    // Dégradé "en camembert" : on voit toutes les couleurs de l'assortiment d'un coup d'œil
+                    .background(Brush.sweepGradient(p.colors().let { it + it.first() })),
+            )
+            Text(
+                // Les précisions entre parenthèses sautent : « Club (rouge et bleu) » → « Club »
+                p.name.substringBefore(" ("), style = MaterialTheme.typography.labelSmall,
+                color = if (sel) SV.Ink else SV.Muted, textAlign = TextAlign.Center,
+                // Deux lignes réservées : toutes les cases ont la même hauteur, les noms longs tiennent en entier
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
+}
+
+/** La luminosité : le plancher et le plafond de la danse, sur une seule barre à deux poignées. */
+@Composable
+private fun BrightnessBar(model: Model) {
+    RowTitle("Luminosité") {
+        Text("de ${model.lo} % à ${model.hi} %", style = MaterialTheme.typography.labelMedium, color = SV.Muted, modifier = Modifier.padding(end = 8.dp))
+    }
+    RangeSlider(
+        value = model.lo.toFloat()..model.hi.toFloat(),
+        onValueChange = { model.setBrightness(it.start.roundToInt(), it.endInclusive.roundToInt(), save = false) },
+        onValueChangeFinished = { model.setBrightness(model.lo, model.hi, save = true) },
+        valueRange = 0f..100f, colors = sliderColors,
+        modifier = Modifier.padding(horizontal = 20.dp),
+    )
+    Text(
+        "Les lampes restent entre ces deux niveaux (sauf le stroboscope). Choisir une ambiance règle aussi cette plage.",
+        style = MaterialTheme.typography.labelSmall, color = SV.Muted, modifier = Modifier.padding(horizontal = 20.dp),
+    )
 }
 
 // ------------------------------------------------------------------------ lancer / arrêter

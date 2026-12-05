@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -115,24 +118,29 @@ fun DjScreen(model: Model, act: MainActivity) {
 
         ColorPad(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp))
 
-        // Pastilles : figer une des couleurs de l'assortiment en cours
+        // Pastilles : figer une des couleurs de l'assortiment en cours.
+        // Elles se partagent la largeur (7 au plus) : rien à faire glisser.
         var locked by remember { mutableFloatStateOf(-1f) }
         val p = model.palette()
-        val dots = p.hues.indices.distinctBy { p.hues[it] }   // pas deux fois la même teinte
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 14.dp),
+        val distinct = p.hues.indices.distinctBy { p.hues[it] }   // pas deux fois la même teinte
+        // Plus de 7 teintes (palette Fête) : on en garde 7 bien réparties
+        val dots = if (distinct.size <= 7) distinct else (0 until 7).map { distinct[it * distinct.size / 7] }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            item { Chip("Auto", locked < 0f) { locked = -1f; Dj.lockHue = -1f } }
-            items(dots) { i ->
+            Chip("Auto", locked < 0f) { locked = -1f; Dj.lockHue = -1f }
+            for (i in dots) {
                 val h = p.hues[i].toFloat()
-                Box(
-                    Modifier.size(42.dp)
-                        .then(if (locked == h) Modifier.border(2.5.dp, Color.White, CircleShape) else Modifier)
-                        .padding(4.dp).clip(CircleShape).background(hueColor(p.hues[i], p.sats[i]))
-                        .clickable { locked = h; Dj.lockHue = h },
-                )
+                // Chaque pastille a sa case de même largeur, mais ne dépasse pas 46 dp (palettes de 2 couleurs)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.widthIn(max = 46.dp).fillMaxWidth().aspectRatio(1f)
+                            .then(if (locked == h) Modifier.border(2.5.dp, Color.White, CircleShape) else Modifier)
+                            .padding(4.dp).clip(CircleShape).background(hueColor(p.hues[i], p.sats[i]))
+                            .clickable { locked = h; Dj.lockHue = h },
+                    )
+                }
             }
         }
 
@@ -147,13 +155,12 @@ fun DjScreen(model: Model, act: MainActivity) {
             HoldKey("Vague", Modifier.weight(1f)) { Dj.wave = it }
         }
 
-        // Changer d'effet d'un geste
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 12.dp, bottom = 14.dp),
+        // Changer d'effet d'un geste (les puces passent à la ligne, rien à faire glisser)
+        FlowRow(
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(Mode.values().toList()) { m ->
+            for (m in Mode.values()) {
                 Chip(m.label, model.mode == m) { model.chooseAuto(false); model.chooseMode(m) }
             }
         }

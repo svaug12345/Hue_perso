@@ -157,6 +157,13 @@ class Model private constructor(private val app: Context) {
     val on = mutableStateMapOf<String, Boolean>()
     val bri = mutableStateMapOf<String, Int>()
 
+    /** Automatismes lus sur le pont (null = pas encore lus) ; autoBusy = un enregistrement est en cours. */
+    var autos by mutableStateOf<List<Auto>?>(null); private set
+    var autoError by mutableStateOf<String?>(null); private set
+    var autoBusy by mutableStateOf(false); private set
+    /** L'automatisme ouvert dans l'éditeur (null = éditeur fermé). */
+    var editingAuto by mutableStateOf<Auto?>(null)
+
     var aiBusy by mutableStateOf(false); private set
     var aiMessage by mutableStateOf<String?>(null); private set
     var hasKey by mutableStateOf(false); private set
@@ -576,6 +583,7 @@ class Model private constructor(private val app: Context) {
                     pair = PairUi()
                     lamps = null
                     areas = null
+                    autos = null
                     say("Pont connecté !")
                     // Première fois : on enchaîne sur le choix des lampes
                     if (lampIds.isEmpty()) showLamps = true
@@ -680,9 +688,18 @@ class Model private constructor(private val app: Context) {
         }
     }
 
+    /**
+     * Après un ordre donné à UNE lampe, l'interrupteur de sa pièce doit suivre :
+     * une pièce est "allumée" dès qu'une de ses lampes l'est.
+     */
+    private fun refreshRooms() {
+        for (r in rooms) on["g${r.id}"] = r.lights.any { on["l$it"] == true }
+    }
+
     fun switch(kind: String, id: String, value: Boolean, members: List<Lamp> = emptyList()) {
         on[kind + id] = value
         for (m in members) on["l${m.id}"] = value
+        if (kind == "l") refreshRooms()
         send(kind, id, JSONObject().put("on", value))
     }
 
@@ -691,6 +708,7 @@ class Model private constructor(private val app: Context) {
         bri[kind + id] = v
         on[kind + id] = true
         for (m in members) { on["l${m.id}"] = true; bri["l${m.id}"] = v }
+        if (kind == "l") refreshRooms()
         send(kind, id, JSONObject().put("on", true).put("bri", v), force = done)
     }
 
@@ -698,6 +716,7 @@ class Model private constructor(private val app: Context) {
     fun tint(kind: String, id: String, action: JSONObject, members: List<Lamp> = emptyList()) {
         on[kind + id] = true
         for (m in members) on["l${m.id}"] = true
+        if (kind == "l") refreshRooms()
         send(kind, id, JSONObject(action.toString()).put("on", true).put("transitiontime", 4))
     }
 
@@ -711,6 +730,103 @@ class Model private constructor(private val app: Context) {
         for (k in on.keys.toList()) on[k] = true
         for (k in bri.keys.toList()) bri[k] = 76
         send("g", "0", JSONObject().put("on", true).put("ct", 400).put("bri", 76).put("transitiontime", 10))
+    }
+
+    // ------------------------------------------------------------------ Programmation (automatismes)
+
+    /** Nom de la pièce d'un automatisme ("0" = toute la maison). */
+    fun roomName(group: String): String =
+        if (group == "0") "Toute la maison" else rooms.firstOrNull { it.id == group }?.name ?: "Pièce $group"
+
+    /** Relit les automatismes enregistrés dans le pont. */
+    fun loadAutos() {
+        val br = bridge ?: return
+        io.execute {
+            try {
+                val list = Autos.parse(br.schedules())
+                ui.post { autos = list; autoError = null }
+            } catch (e: Exception) {
+                ui.post { autoError = "Impossible de lire les automatismes : ${e.message ?: "le pont ne répond pas"}" }
+            }
+        }
+    }
+
+    /**
+     * Enregistre un automatisme dans le pont : on crée ses nouveaux programmes, PUIS on supprime
+     * les anciens (dans cet ordre : si la création échoue, l'ancien réglage reste en place).
+     */
+    fun saveAuto(a: Auto) {
+        val br = bridge ?: return
+        val user = br.user ?: return
+        val name = roomName(a.group)
+        autoBusy = true
+        io.execute {
+            val created = ArrayList<String>()
+            try {
+                for (s in Autos.schedules(a, user, name)) created.add(br.createSchedule(s))
+                for (old in a.scheduleIds) try { br.deleteSchedule(old) } catch (e: Exception) { }
+                val list = Autos.parse(br.schedules())
+                ui.post {
+                    autos = list
+                    autoBusy = false
+                    editingAuto = null
+                    say("Enregistré dans le pont : ${a.title.lowercase()} à ${a.time}.")
+                }
+            } catch (e: Exception) {
+                // On ne laisse pas un automatisme à moitié créé
+                for (id in created) try { br.deleteSchedule(id) } catch (x: Exception) { }
+                ui.post { autoBusy = false; say("Le pont a refusé : ${e.message ?: "erreur"}") }
+            }
+        }
+    }
+
+    fun deleteAuto(a: Auto) {
+        val br = bridge ?: return
+        autos = autos?.filter { it.id != a.id }
+        editingAuto = null
+        io.execute {
+            for (id in a.scheduleIds) try { br.deleteSchedule(id) } catch (e: Exception) { }
+            ui.post { loadAutos() }
+        }
+    }
+
+    /** Interrupteur d'un automatisme : on le met en pause sans le perdre. */
+    fun enableAuto(a: Auto, value: Boolean) {
+        val br = bridge ?: return
+        autos = autos?.map { if (it.id == a.id) it.copy(enabled = value) else it }
+        io.execute {
+            try {
+                for (id in a.scheduleIds) br.setScheduleEnabled(id, value)
+            } catch (e: Exception) {
+                ui.post { say("Le pont ne répond pas."); loadAutos() }
+            }
+        }
+    }
+
+    /**
+     * « Essayer » : joue tout de suite l'automatisme en accéléré (8 s au lieu de plusieurs minutes),
+     * pour voir la teinte et la luminosité sans attendre demain matin.
+     */
+    fun tryAuto(a: Auto) {
+        val br = bridge ?: return
+        val ct = Autos.TINTS.getOrElse(a.tint) { Autos.TINTS[1] }.second
+        val target = (1 + a.bri.coerceIn(1, 100) * 253 / 100).coerceIn(1, 254)
+        io.execute {
+            try {
+                if (a.kind == AutoKind.OFF) {
+                    br.setGroup(a.group, JSONObject().put("on", false).put("transitiontime", if (a.fade > 0) 80 else 4))
+                } else if (a.fade > 0) {
+                    br.setGroup(a.group, JSONObject().put("on", true).put("bri", 1).put("ct", ct).put("transitiontime", 0))
+                    Thread.sleep(600)
+                    br.setGroup(a.group, JSONObject().put("on", true).put("bri", target).put("ct", ct).put("transitiontime", 80))
+                } else {
+                    br.setGroup(a.group, JSONObject().put("on", true).put("bri", target).put("ct", ct).put("transitiontime", 10))
+                }
+            } catch (e: Exception) {
+                ui.post { say("Le pont ne répond pas.") }
+            }
+        }
+        say(if (a.fade > 0) "Essai en accéléré : 8 secondes au lieu de ${a.fade} min." else "Essai lancé.")
     }
 
     // ------------------------------------------------------------------ IA (discrète)

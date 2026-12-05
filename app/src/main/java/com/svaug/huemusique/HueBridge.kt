@@ -243,6 +243,30 @@ class HueBridge(val ip: String, var user: String?) {
         call("PUT", "/api/$user/lights/$id/state", state)
     }
 
+    // ------------------------------------------------------------ programmes horaires (onglet Programmation)
+
+    /**
+     * Les programmes horaires enregistrés DANS le pont ("schedules") : c'est le pont qui les déclenche,
+     * à l'heure dite, même si le téléphone est éteint ou loin de la maison.
+     * Renvoie l'objet JSON brut : numéro du programme → sa description.
+     */
+    fun schedules(): JSONObject = getObject("/api/$user/schedules")
+
+    /** Crée un programme et renvoie son numéro. Le pont répond [ {"success":{"id":"3"}} ] ou [ {"error":…} ]. */
+    fun createSchedule(s: JSONObject): String {
+        val first = JSONArray(call("POST", "/api/$user/schedules", s)).optJSONObject(0)
+        first?.optJSONObject("success")?.optString("id")?.ifBlank { null }?.let { return it }
+        throw IllegalStateException(first?.optJSONObject("error")?.optString("description") ?: "le pont a refusé le programme")
+    }
+
+    fun setScheduleEnabled(id: String, on: Boolean) {
+        call("PUT", "/api/$user/schedules/$id", JSONObject().put("status", if (on) "enabled" else "disabled"))
+    }
+
+    fun deleteSchedule(id: String) {
+        call("DELETE", "/api/$user/schedules/$id")
+    }
+
     /** Lumière "crème tamisée" : blanc chaud (2 500 K), à ~30 %, avec un fondu de 1,5 s. */
     fun cream(id: String) {
         setState(id, JSONObject().put("on", true).put("ct", 400).put("bri", 76).put("transitiontime", 15))

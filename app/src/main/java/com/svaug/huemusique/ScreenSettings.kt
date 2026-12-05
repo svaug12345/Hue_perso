@@ -68,16 +68,6 @@ fun SettingsScreen(model: Model) {
         ) {
             // ---------------------------------------------------------- la danse
             Card("La danse") {
-                Label("Luminosité", "de ${model.lo} % à ${model.hi} %")
-                RangeSlider(
-                    value = model.lo.toFloat()..model.hi.toFloat(),
-                    onValueChange = { model.setBrightness(it.start.roundToInt(), it.endInclusive.roundToInt(), save = false) },
-                    onValueChangeFinished = { model.setBrightness(model.lo, model.hi, save = true) },
-                    valueRange = 0f..100f, colors = sliderColors,
-                )
-                Hint("Les lampes ne descendent jamais sous le minimum et ne dépassent jamais le maximum (sauf le stroboscope). Choisir une ambiance règle aussi cette plage.")
-
-                Divider()
                 Label("Sensibilité aux battements", "${model.sens} %")
                 Slider(
                     value = model.sens.toFloat(),
@@ -90,9 +80,9 @@ fun SettingsScreen(model: Model) {
                 Divider()
                 Label("Vitesse", when (model.tempoMul) { -1 -> "un battement sur deux"; 1 -> "deux fois plus vite"; else -> "normale" })
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("½", model.tempoMul == -1) { model.chooseTempoMul(-1) }
-                    Chip("Normale", model.tempoMul == 0) { model.chooseTempoMul(0) }
-                    Chip("×2", model.tempoMul == 1) { model.chooseTempoMul(1) }
+                    CardChip("½", model.tempoMul == -1) { model.chooseTempoMul(-1) }
+                    CardChip("Normale", model.tempoMul == 0) { model.chooseTempoMul(0) }
+                    CardChip("×2", model.tempoMul == 1) { model.chooseTempoMul(1) }
                 }
             }
 
@@ -100,9 +90,9 @@ fun SettingsScreen(model: Model) {
             Card("Le son") {
                 Label("D'où vient la musique ?", null)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Micro", !model.phoneSound) { model.choosePhoneSound(false) }
+                    CardChip("Micro", !model.phoneSound) { model.choosePhoneSound(false) }
                     // Écouter le son du téléphone n'existe que depuis Android 10
-                    if (Build.VERSION.SDK_INT >= 29) Chip("Ce téléphone", model.phoneSound) { model.choosePhoneSound(true) }
+                    if (Build.VERSION.SDK_INT >= 29) CardChip("Ce téléphone", model.phoneSound) { model.choosePhoneSound(true) }
                 }
                 Hint(
                     if (model.phoneSound)
