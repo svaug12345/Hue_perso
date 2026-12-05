@@ -41,8 +41,6 @@ android {
     }
 
     // Les avertissements de "lint" ne doivent pas bloquer la compilation sur GitHub
-    // Mises à jour depuis l'appli : la bibliothèque officielle de Google Play (« in-app updates »)
-    implementation("com.google.android.play:app-update:2.1.0")
     // Bouncy Castle contient des fichiers en double pour Java 9+, inutiles sur Android
     packaging {
         resources {
@@ -86,6 +84,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     // OkHttp : les requêtes web vers le pont Hue (et le service de découverte de Philips)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Mises à jour depuis l'appli : la bibliothèque officielle de Google Play (« in-app updates »)
+    implementation("com.google.android.play:app-update:2.1.0")
     // Bouncy Castle : le chiffrement DTLS du mode fluide (API Entertainment de Hue)
     implementation("org.bouncycastle:bctls-jdk18on:1.80")
 }
