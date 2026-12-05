@@ -14,8 +14,27 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
-/** Une lampe du pont : son numéro, son nom, si elle fait de la couleur, si elle répond, si elle est allumée. */
-data class Lamp(val id: String, val name: String, val color: Boolean, val reachable: Boolean, val on: Boolean, val bri: Int = 254)
+/**
+ * Une lampe du pont : son numéro, son nom, si elle fait de la couleur, si elle répond, si elle est allumée,
+ * et sa couleur du moment telle que le pont la décrit :
+ *  - mode "hs" ou "xy" = une couleur : hue (teinte, 0..65535) et sat (saturation, 0..254)
+ *  - mode "ct" = un blanc : ct en "mired" (153 = blanc froid … 500 = blanc très chaud)
+ * hasCt = la lampe sait régler la température de son blanc.
+ */
+data class Lamp(
+    val id: String, val name: String, val color: Boolean, val reachable: Boolean, val on: Boolean, val bri: Int = 254,
+    val hue: Int = 0, val sat: Int = 0, val ct: Int = 366, val mode: String = "", val hasCt: Boolean = false,
+)
+
+/** Une scène enregistrée dans le pont pour une pièce (créée dans l'appli Philips Hue). */
+data class HueScene(val id: String, val name: String, val group: String)
+
+/**
+ * Les effets spéciaux d'une lampe (bougie, feu de cheminée…) : seules certaines lampes en ont.
+ * rid = identifiant "v2" de la lampe ; current = l'effet en cours ("no_effect" = aucun) ;
+ * v2 = la lampe utilise la nouvelle forme de la commande (effects_v2).
+ */
+data class LampFx(val rid: String, val effects: List<String>, val current: String, val v2: Boolean)
 
 /**
  * Une "zone de divertissement" créée dans l'appli Philips Hue (Paramètres → Zones de divertissement).
@@ -178,7 +197,9 @@ class HueBridge(val ip: String, var user: String?) {
             val st = l.optJSONObject("state") ?: JSONObject()
             // Une lampe couleur a un "hue" (teinte) ou un "xy" dans son état
             Lamp(id, l.optString("name", "Lampe $id"), st.has("hue") || st.has("xy"),
-                st.optBoolean("reachable", true), st.optBoolean("on"), st.optInt("bri", 254))
+                st.optBoolean("reachable", true), st.optBoolean("on"), st.optInt("bri", 254),
+                st.optInt("hue", 0), st.optInt("sat", 0), st.optInt("ct", 366),
+                st.optString("colormode"), st.has("ct"))
         }.sortedBy { it.name.lowercase() }.toList()
     }
 
@@ -241,6 +262,69 @@ class HueBridge(val ip: String, var user: String?) {
 
     fun setState(id: String, state: JSONObject) {
         call("PUT", "/api/$user/lights/$id/state", state)
+    }
+
+    // ------------------------------------------------------------ noms, pièces, scènes, effets (onglet Maison)
+
+    /** Le pont répond [ {"success":…} ] ou [ {"error":{"description":…}} ] : on transforme l'erreur en exception. */
+    private fun checked(txt: String) {
+        if (!txt.trimStart().startsWith("[")) return
+        val arr = JSONArray(txt)
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i)?.optJSONObject("error") ?: continue
+            throw IllegalStateException(e.optString("description", "le pont a refusé"))
+        }
+    }
+
+    fun renameLamp(id: String, name: String) = checked(call("PUT", "/api/$user/lights/$id", JSONObject().put("name", name)))
+
+    fun renameRoom(id: String, name: String) = checked(call("PUT", "/api/$user/groups/$id", JSONObject().put("name", name)))
+
+    /** Remplace la liste des lampes d'une pièce (sert à changer une lampe de pièce). */
+    fun setRoomLights(id: String, lights: List<String>) =
+        checked(call("PUT", "/api/$user/groups/$id", JSONObject().put("lights", JSONArray(lights))))
+
+    /** Les scènes de pièce du pont (« Veilleuse », « Concentration »… créées dans l'appli Philips Hue). */
+    fun scenes(): List<HueScene> {
+        val all = getObject("/api/$user/scenes")
+        return all.keys().asSequence().mapNotNull { id ->
+            val sc = all.optJSONObject(id) ?: return@mapNotNull null
+            val group = sc.optString("group")
+            if (sc.optString("type") != "GroupScene" || group.isBlank()) return@mapNotNull null
+            HueScene(id, sc.optString("name", "Scène"), group)
+        }.sortedBy { it.name.lowercase() }.toList()
+    }
+
+    /**
+     * Les effets spéciaux de chaque lampe qui en a (clé = numéro "v1" de la lampe).
+     * Ils ne sont décrits que par l'API "v2" du pont.
+     */
+    fun lightEffects(): Map<String, LampFx> {
+        val data = JSONObject(callV2("GET", "/clip/v2/resource/light")).optJSONArray("data") ?: JSONArray()
+        val out = HashMap<String, LampFx>()
+        for (i in 0 until data.length()) {
+            val l = data.getJSONObject(i)
+            val v1 = l.optString("id_v1").removePrefix("/lights/")
+            if (v1.isBlank()) continue
+            // Deux formes selon l'âge de la lampe : "effects" (classique) ou "effects_v2" (récente)
+            val old = l.optJSONObject("effects")
+            val new = l.optJSONObject("effects_v2")
+            val values = old?.optJSONArray("effect_values") ?: old?.optJSONArray("status_values")
+                ?: new?.optJSONObject("action")?.optJSONArray("effect_values") ?: continue
+            val list = (0 until values.length()).map { values.getString(it) }.filter { it != "no_effect" }
+            if (list.isEmpty()) continue
+            val current = old?.optString("status")?.ifBlank { null }
+                ?: new?.optJSONObject("status")?.optString("effect")?.ifBlank { null } ?: "no_effect"
+            out[v1] = LampFx(l.getString("id"), list, current, v2 = old == null)
+        }
+        return out
+    }
+
+    /** Lance un effet sur une lampe ("no_effect" pour l'arrêter). */
+    fun setEffect(fx: LampFx, effect: String) {
+        val body = if (fx.v2) JSONObject().put("effects_v2", JSONObject().put("action", JSONObject().put("effect", effect)))
+                   else JSONObject().put("effects", JSONObject().put("effect", effect))
+        callV2("PUT", "/clip/v2/resource/light/${fx.rid}", body.put("on", JSONObject().put("on", true)))
     }
 
     // ------------------------------------------------------------ programmes horaires (onglet Programmation)

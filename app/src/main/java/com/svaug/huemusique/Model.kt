@@ -73,6 +73,25 @@ class Live {
     }
 }
 
+/**
+ * La couleur affichée d'une lampe sur la page Maison.
+ * white = false : une couleur (hue en degrés 0..360, sat 0..1) ; white = true : un blanc (ct en mired, 153 froid … 500 chaud).
+ */
+data class Look(val white: Boolean, val hue: Float, val sat: Float, val ct: Int) {
+    /** La couleur à dessiner à l'écran. */
+    fun color(): androidx.compose.ui.graphics.Color =
+        if (white) whiteColor(ct) else androidx.compose.ui.graphics.Color.hsv(hue.coerceIn(0f, 359.9f), sat.coerceIn(0f, 1f), 1f)
+}
+
+/** Couleur d'écran d'un blanc : dégradé du blanc froid (153 mired) à l'orangé très chaud (500 mired). */
+fun whiteColor(ct: Int): androidx.compose.ui.graphics.Color {
+    val t = ((ct - 153) / 347f).coerceIn(0f, 1f)
+    val cool = androidx.compose.ui.graphics.Color(0xFFDDEAFF)
+    val mid = androidx.compose.ui.graphics.Color(0xFFFFF1DC)
+    val warm = androidx.compose.ui.graphics.Color(0xFFFFB25E)
+    return if (t < 0.5f) androidx.compose.ui.graphics.lerp(cool, mid, t * 2) else androidx.compose.ui.graphics.lerp(mid, warm, (t - 0.5f) * 2)
+}
+
 /** Les étapes de la connexion au pont (écran d'accueil). */
 enum class PairStep { IDLE, START, SEARCHING, CHOOSE, WAITING, MANUAL }
 
@@ -156,6 +175,15 @@ class Model private constructor(private val app: Context) {
     /** État allumé / luminosité affiché sur la page Maison (clé = "g12" pour une pièce, "l7" pour une lampe). */
     val on = mutableStateMapOf<String, Boolean>()
     val bri = mutableStateMapOf<String, Int>()
+    /** Couleur du moment de chaque lampe (clé = numéro de la lampe). */
+    val looks = mutableStateMapOf<String, Look>()
+    /** Scènes du pont et effets spéciaux des lampes (lus avec les lampes ; vides si le pont ne les donne pas). */
+    var scenes by mutableStateOf<List<HueScene>>(emptyList()); private set
+    var fx by mutableStateOf<Map<String, LampFx>>(emptyMap()); private set
+    /** Ordre des pièces choisi par l'utilisateur (numéros de pièces ; les nouvelles pièces vont à la fin). */
+    var roomOrder by mutableStateOf<List<String>>(emptyList()); private set
+    /** La pièce ouverte en plein écran (null = aucune ; "" = « Autres lampes »). */
+    var openRoomId by mutableStateOf<String?>(null)
 
     /** Automatismes lus sur le pont (null = pas encore lus) ; autoBusy = un enregistrement est en cours. */
     var autos by mutableStateOf<List<Auto>?>(null); private set
@@ -198,6 +226,7 @@ class Model private constructor(private val app: Context) {
         areaName = prefs.getString("areaName", null)
         hasKey = Ai.key(app).isNotBlank()
         myAmbiances = loadAmbiances()
+        roomOrder = (prefs.getString("roomOrder", "") ?: "").split(",").filter { it.isNotBlank() }
         pushToEngine()
         syncFromEngine()
     }
@@ -628,24 +657,58 @@ class Model private constructor(private val app: Context) {
                     lamps = l
                     rooms = r
                     loadError = null
-                    for (x in l) { on["l${x.id}"] = x.on; bri["l${x.id}"] = x.bri }
+                    for (x in l) {
+                        on["l${x.id}"] = x.on
+                        bri["l${x.id}"] = x.bri
+                        // Le pont dit dans quel "mode" est la lampe : ct = un blanc, sinon une couleur
+                        looks[x.id] = Look(x.mode == "ct" || !x.color, x.hue * 360f / 65535f, x.sat / 254f, x.ct)
+                    }
                     for (x in r) { on["g${x.id}"] = x.anyOn; bri["g${x.id}"] = x.bri }
                 }
             } catch (e: Exception) {
                 ui.post { loadError = "Impossible de lire les lampes : ${e.message ?: "le pont ne répond pas"}" }
+                return@execute
+            }
+            // Scènes et effets : un plus. S'ils échouent, la page Maison marche quand même.
+            val sc = try { br.scenes() } catch (e: Exception) { null }
+            val effects = try { br.lightEffects() } catch (e: Exception) { null }
+            ui.post {
+                if (sc != null) scenes = sc
+                if (effects != null) fx = effects
             }
         }
     }
 
-    /** Les pièces avec leurs lampes, plus « Autres lampes » pour celles qui ne sont dans aucune pièce. */
+    /** Relit l'état des lampes un peu plus tard (le temps qu'une scène ou un effet se mette en place). */
+    private fun reloadSoon() { ui.postDelayed({ loadLights() }, 800) }
+
+    /**
+     * Les pièces avec leurs lampes, dans l'ordre choisi par l'utilisateur, plus « Autres lampes »
+     * pour celles qui ne sont dans aucune pièce.
+     */
     fun groups(): List<Pair<Room, List<Lamp>>> {
         val all = lamps ?: return emptyList()
         val byId = all.associateBy { it.id }
         val placed = rooms.flatMap { it.lights }.toSet()
-        val out = rooms.map { r -> r to r.lights.mapNotNull { byId[it] } }.filter { it.second.isNotEmpty() }.toMutableList()
+        // Une pièce absente de l'ordre enregistré (nouvelle) passe après les autres, par ordre alphabétique
+        val rank = roomOrder.withIndex().associate { it.value to it.index }
+        val out = rooms.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+            .map { r -> r to r.lights.mapNotNull { byId[it] } }.filter { it.second.isNotEmpty() }.toMutableList()
         val orphans = all.filter { it.id !in placed }
         if (orphans.isNotEmpty()) out.add(Room("", "Autres lampes", orphans.map { it.id }) to orphans)
         return out
+    }
+
+    /** Monte (delta = -1) ou descend (+1) une pièce dans la liste. */
+    fun moveRoom(id: String, delta: Int) {
+        val ids = groups().map { it.first.id }.filter { it.isNotEmpty() }.toMutableList()
+        val i = ids.indexOf(id)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= ids.size) return
+        ids[i] = ids[j]
+        ids[j] = id
+        roomOrder = ids
+        prefs.edit().putString("roomOrder", ids.joinToString(",")).apply()
     }
 
     /** Coche / décoche des lampes qui dansent ; celles qu'on vient de cocher s'allument brièvement. */
@@ -696,11 +759,11 @@ class Model private constructor(private val app: Context) {
      * Pendant qu'on fait glisser une barre, on n'envoie qu'un ordre toutes les 150 ms
      * (le pont sature au-delà de ~10 ordres par seconde) ; force = true pour l'ordre final.
      */
-    fun send(kind: String, id: String, action: JSONObject, force: Boolean = true) {
+    fun send(kind: String, id: String, action: JSONObject, force: Boolean = true, gap: Long = 150) {
         val br = bridge ?: return
         val key = kind + id
         val now = System.currentTimeMillis()
-        if (!force && now - (lastSend[key] ?: 0L) < 150) return
+        if (!force && now - (lastSend[key] ?: 0L) < gap) return
         lastSend[key] = now
         io.execute {
             try { if (kind == "l") br.setState(id, action) else br.setGroup(id, action) } catch (e: Exception) { }
@@ -737,6 +800,95 @@ class Model private constructor(private val app: Context) {
         for (m in members) on["l${m.id}"] = true
         if (kind == "l") refreshRooms()
         send(kind, id, JSONObject(action.toString()).put("on", true).put("transitiontime", 4))
+    }
+
+    /**
+     * Le sélecteur de couleur : donne une couleur (ou un blanc) à des lampes.
+     *  - room + all = true : toutes les lampes de la pièce → UN seul ordre à la pièce (plus fluide)
+     *  - sinon : un ordre par lampe, espacés pour ne pas saturer le pont (~10 ordres par seconde au total)
+     * done = false pendant qu'on fait glisser le doigt sur la roue, true au relâchement.
+     */
+    fun paint(room: Room, targets: List<Lamp>, all: Boolean, look: Look, done: Boolean) {
+        val action = JSONObject().put("on", true).put("transitiontime", 2)
+        if (look.white) action.put("ct", look.ct.coerceIn(153, 500))
+        else action.put("hue", (look.hue / 360f * 65535f).toInt().coerceIn(0, 65535)).put("sat", (look.sat * 254).toInt().coerceIn(0, 254))
+        // Une lampe "blanc seulement" ne peut pas prendre une couleur : elle garde son blanc
+        val able = targets.filter { it.reachable && (look.white || it.color) }
+        for (l in able) { looks[l.id] = look; on["l${l.id}"] = true }
+        refreshRooms()
+        if (all && room.id.isNotEmpty()) {
+            on["g${room.id}"] = true
+            send("g", room.id, action, force = done, gap = 350)
+        } else {
+            for (l in able) send("l", l.id, JSONObject(action.toString()), force = done, gap = 110L * able.size.coerceAtLeast(1))
+        }
+    }
+
+    /** Rappelle une scène du pont pour sa pièce, puis relit les lampes pour afficher leurs nouvelles couleurs. */
+    fun recallScene(sc: HueScene) {
+        on["g${sc.group}"] = true
+        send("g", sc.group, JSONObject().put("scene", sc.id))
+        reloadSoon()
+    }
+
+    /** Lance (ou arrête, avec "no_effect") un effet spécial sur une lampe. */
+    fun setEffect(l: Lamp, effect: String) {
+        val br = bridge ?: return
+        val f = fx[l.id] ?: return
+        fx = fx + (l.id to f.copy(current = effect))
+        if (effect != "no_effect") { on["l${l.id}"] = true; refreshRooms() }
+        io.execute {
+            try { br.setEffect(f, effect) } catch (e: Exception) { ui.post { say("La lampe a refusé cet effet.") } }
+        }
+        reloadSoon()
+    }
+
+    fun renameLamp(l: Lamp, name: String) {
+        val br = bridge ?: return
+        val n = name.trim().take(32)
+        if (n.isEmpty() || n == l.name) return
+        lamps = lamps?.map { if (it.id == l.id) it.copy(name = n) else it }   // affiché tout de suite
+        io.execute {
+            try { br.renameLamp(l.id, n) } catch (e: Exception) { ui.post { say("Renommage refusé : ${e.message ?: "erreur"}"); loadLights() } }
+        }
+    }
+
+    fun renameRoom(r: Room, name: String) {
+        val br = bridge ?: return
+        val n = name.trim().take(32)
+        if (n.isEmpty() || n == r.name || r.id.isEmpty()) return
+        rooms = rooms.map { if (it.id == r.id) it.copy(name = n) else it }
+        io.execute {
+            try { br.renameRoom(r.id, n) } catch (e: Exception) { ui.post { say("Renommage refusé : ${e.message ?: "erreur"}"); loadLights() } }
+        }
+    }
+
+    /**
+     * Change une lampe de pièce : on l'ajoute à la nouvelle pièce, puis on la retire de l'ancienne
+     * (dans cet ordre : si quelque chose échoue, la lampe ne se retrouve pas sans pièce).
+     */
+    fun moveLamp(l: Lamp, to: Room) {
+        val br = bridge ?: return
+        val from = rooms.firstOrNull { l.id in it.lights }
+        if (from?.id == to.id) return
+        // Affichage immédiat
+        rooms = rooms.map {
+            when (it.id) {
+                to.id -> it.copy(lights = it.lights + l.id)
+                from?.id -> it.copy(lights = it.lights - l.id)
+                else -> it
+            }
+        }
+        io.execute {
+            try {
+                br.setRoomLights(to.id, to.lights + l.id)
+                // Le pont retire souvent tout seul la lampe de son ancienne pièce ; on s'en assure
+                if (from != null) try { br.setRoomLights(from.id, from.lights - l.id) } catch (e: Exception) { }
+                ui.post { say("« ${l.name} » est maintenant dans ${to.name}."); loadLights() }
+            } catch (e: Exception) {
+                ui.post { say("Déplacement refusé : ${e.message ?: "erreur"}"); loadLights() }
+            }
+        }
     }
 
     /** "0" = le groupe de toutes les lampes de la maison. */

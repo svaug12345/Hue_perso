@@ -168,6 +168,11 @@ fun App(model: Model, act: MainActivity) {
                 BackHandler(enabled = model.bridge != null) { model.closePairing() }
                 Onboarding(model)
             }
+            // Une pièce ouverte en grand (onglet Maison) ; le retour d'Android revient à la liste
+            model.openRoomId != null -> {
+                BackHandler { model.openRoomId = null }
+                RoomScreen(model)
+            }
             // L'éditeur d'automatisme prend tout l'écran ; le retour d'Android le referme sans enregistrer
             model.editingAuto != null -> {
                 BackHandler { model.editingAuto = null }
