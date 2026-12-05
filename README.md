@@ -7,6 +7,9 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.15.1
+- Écran Matériel : toucher une ampoule (tableau « Comparer » ou fiches) la fait « respirer » une fois pour la repérer dans la pièce (`Model.identify`, commande Hue `"alert": "select"`, retour automatique à l'état d'avant). Sans effet pendant que les lampes dansent en mode fluide (le flux garde la main).
+
 ## Nouveautés v3.15.0 — comparatif du matériel
 - **Séparateurs par pièce** dans le tableau « Comparer » (nom de la pièce, nombre d'ampoules, filet), dans l'ordre de l'onglet Maison ; le tri s'applique à l'intérieur de chaque pièce.
 - **Note de performance sur 10** par ampoule (`DeviceInfo.score` dans `ScreenDevices.kt`) : couleurs 2 (1,5 hors gamme C), blancs réglables 1, effets 1, dégradé 1, compatible fluide 2, lumens jusqu'à 3 (plein à 1 600 lm). Colonne « Note », tri par défaut, meilleures notes en couleur chaude.

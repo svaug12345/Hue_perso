@@ -92,12 +92,14 @@ fun DevicesScreen(model: Model) {
                         // ---- tableau comparatif : une ligne par ampoule, une colonne par capacité
                         // D'abord le classement des modèles, puis le détail ampoule par ampoule, pièce par pièce
                         if (lamps.isNotEmpty()) ModelRanking(lamps)
-                        if (lamps.isNotEmpty()) CompareTable(lamps, sortBy, { sortBy = if (sortBy == it || it < 0) -1 else it }, open, { open = if (open == it) null else it }, model)
+                        // Toucher une ligne : l'ampoule « respire » une fois dans la pièce (pour la repérer) et sa fiche s'ouvre
+                        if (lamps.isNotEmpty()) CompareTable(lamps, sortBy, { sortBy = if (sortBy == it || it < 0) -1 else it }, open,
+                            { if (open != it) model.identify(it); open = if (open == it) null else it }, model)
                         else if (shown.isNotEmpty()) Text("Le comparatif concerne les ampoules ; ce filtre ne montre que des accessoires.", style = MaterialTheme.typography.bodyMedium, color = SV.Muted)
                     } else {
-                        Text("Touche un appareil pour voir sa fiche.", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
+                        Text("Touche un appareil pour voir sa fiche. Une ampoule touchée clignote une fois pour se faire repérer.", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
                         if (lamps.isNotEmpty()) SectionTitle("Ampoules et luminaires", lamps.size)
-                        for (d in lamps) DeviceCard(d, model, open == d.id) { open = if (open == d.id) null else d.id }
+                        for (d in lamps) DeviceCard(d, model, open == d.id) { if (open != d.id) model.identify(d.id); open = if (open == d.id) null else d.id }
                         if (others.isNotEmpty()) SectionTitle("Interrupteurs et accessoires", others.size)
                         for (d in others) DeviceCard(d, model, open == d.id) { open = if (open == d.id) null else d.id }
                     }

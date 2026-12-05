@@ -225,6 +225,19 @@ class Model private constructor(private val app: Context) {
     var showDevices by mutableStateOf(false)
     var devices by mutableStateOf<List<DeviceInfo>?>(null); private set
 
+    /**
+     * Fait « respirer » une ampoule une fois (sa lumière monte et redescend brièvement) pour la repérer dans la pièce.
+     * C'est la fonction d'identification prévue par Philips ("alert": "select") : l'ampoule revient toute seule
+     * à son état d'avant, même si elle était éteinte. deviceId = identifiant de fiche (« L12 » pour la lampe 12).
+     */
+    fun identify(deviceId: String) {
+        val br = bridge ?: return
+        if (!deviceId.startsWith("L")) return   // seulement les ampoules, pas les accessoires
+        io.execute {
+            try { br.setState(deviceId.removePrefix("L"), JSONObject().put("alert", "select")) } catch (e: Exception) { }
+        }
+    }
+
     /** Ouvre l'écran « Matériel » et lit les fiches techniques dans le pont (relu à chaque ouverture). */
     fun openDevices() {
         showDevices = true
