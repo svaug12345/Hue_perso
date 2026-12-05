@@ -13,8 +13,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 36
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 21
-        versionName = "3.7.1"
+        versionCode = 22
+        versionName = "3.7.2"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour
@@ -32,6 +32,15 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
+        }
+        // Variante « essai » : la MÊME appli, mais avec un autre identifiant (…huemusique.essai) et un autre nom.
+        // Android la considère donc comme une appli différente : elle s'installe À CÔTÉ de la version Google Play,
+        // directement depuis le fichier APK publié sur GitHub, sans attendre Google. Ses réglages sont séparés.
+        create("essai") {
+            initWith(getByName("release"))          // mêmes réglages et même signature que la version normale
+            applicationIdSuffix = ".essai"
+            versionNameSuffix = "-essai"            // la version s'affiche « 3.7.2-essai »
+            matchingFallbacks += "release"          // pour les bibliothèques, se comporter comme "release"
         }
     }
 

@@ -39,7 +39,7 @@ jobs:
           # Jusqu'à 3 essais : il arrive que les serveurs de bibliothèques refusent GitHub un instant
           # (erreur 429). Une vraie erreur de code, elle, arrête tout de suite.
           for essai in 1 2 3; do
-            if gradle assembleRelease bundleRelease 2>&1 | tee build.log; then exit 0; fi
+            if gradle assembleRelease assembleEssai bundleRelease 2>&1 | tee build.log; then exit 0; fi
             if ! grep -q "status code 429\|Too Many Requests\|Connection reset\|Read timed out" build.log; then break; fi
             echo "Téléchargement refusé (essai $essai) : nouvelle tentative dans 90 s"; sleep 90
           done
@@ -54,6 +54,9 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk "HueMusique-v${{ steps.version.outputs.name }}.apk"
           cp app/build/outputs/bundle/release/app-release.aab "HueMusique-v${{ steps.version.outputs.name }}-GooglePlay.aab"
+          # Variante « essai » : toujours le même nom de fichier, pour avoir un lien de téléchargement fixe
+          # (https://github.com/svaug12345/Hue_perso/releases/latest/download/HueMusique-essai.apk)
+          cp app/build/outputs/apk/essai/app-essai.apk "HueMusique-essai.apk"
 
       - uses: actions/upload-artifact@v4
         with:

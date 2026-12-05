@@ -22,8 +22,45 @@ object Updates {
     /** Numéro arbitraire qui identifie notre demande auprès d'Android (on n'attend pas de réponse en retour). */
     private const val REQUEST = 4201
 
+    /** Vrai dans la variante « essai » (installée depuis GitHub, à côté de la version Google Play). */
+    val essai get() = BuildConfig.BUILD_TYPE == "essai"
+
+    /** Lien fixe vers le dernier fichier APK « essai » publié sur GitHub. */
+    private const val ESSAI_APK = "https://github.com/svaug12345/Hue_perso/releases/latest/download/HueMusique-essai.apk"
+
+    /**
+     * Variante « essai » : Google Play ne la connaît pas, on demande donc à GITHUB quelle est la dernière version publiée.
+     * Si elle est plus récente, on ouvre le téléchargement du fichier APK dans le navigateur ; il reste à l'ouvrir
+     * pour l'installer par-dessus (Android demande une fois d'autoriser l'installation depuis le navigateur).
+     */
+    private fun checkGithub(act: Activity, model: Model) {
+        Thread {
+            // Le réseau est interdit sur le fil principal d'Android : on travaille sur un fil à part
+            val msg = try {
+                val req = okhttp3.Request.Builder().url("https://api.github.com/repos/svaug12345/Hue_perso/releases/latest").build()
+                val body = okhttp3.OkHttpClient().newCall(req).execute().use { it.body?.string() ?: "" }
+                val latest = org.json.JSONObject(body).optString("tag_name").removePrefix("v")     // ex. "3.7.2"
+                val mine = BuildConfig.VERSION_NAME.removeSuffix("-essai")
+                when {
+                    latest.isBlank() -> "GitHub n'a pas répondu. Réessaie dans un instant."
+                    latest == mine -> "L'appli est à jour (version $mine)."
+                    else -> {
+                        act.runOnUiThread {
+                            try { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ESSAI_APK))) } catch (e: Exception) { }
+                        }
+                        "Version $latest disponible (installée : $mine). Le téléchargement s'ouvre dans le navigateur : ouvre ensuite le fichier pour l'installer."
+                    }
+                }
+            } catch (e: Exception) {
+                "Recherche impossible : ${e.message ?: "pas de réseau"}"
+            }
+            act.runOnUiThread { model.updateState = msg }
+        }.start()
+    }
+
     fun check(act: Activity, model: Model) {
         model.updateState = "Recherche en cours…"
+        if (essai) { checkGithub(act, model); return }
         val manager = AppUpdateManagerFactory.create(act)
         manager.appUpdateInfo
             .addOnSuccessListener { info ->
@@ -52,7 +89,7 @@ object Updates {
 
     /** Ouvre la fiche de l'appli dans Google Play (ou dans le navigateur s'il n'y a pas Google Play). */
     fun openStore(act: Activity) {
-        val id = act.packageName
+        val id = "com.svaug.huemusique"   // toujours la fiche de la vraie appli, même depuis la variante « essai »
         try {
             act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id")))
         } catch (e: Exception) {

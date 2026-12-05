@@ -7,6 +7,13 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.7.2 — variante « essai »
+- **Hue essai** : la même appli sous un autre identifiant (`com.svaug.huemusique.essai`, type de build `essai` dans `app/build.gradle.kts`). Elle s'installe **à côté** de la version Google Play, depuis un fichier APK publié sur GitHub environ 4 minutes après chaque envoi sur `main`, sans attendre Google.
+  - lien fixe : https://github.com/svaug12345/Hue_perso/releases/latest/download/HueMusique-essai.apk
+  - réglages séparés : refaire l'association au pont une fois dans la variante
+  - Réglages → « Chercher une mise à jour » : dans la variante, compare avec la dernière release GitHub et ouvre le téléchargement (`Updates.checkGithub`) ; dans la version normale, passe toujours par Google Play
+- La version Google Play (piste Test interne) reste la version stable.
+
 ## Nouveautés v3.7.1
 - Publication : le robot envoie désormais sur la piste **Test interne** de Google Play (pas de validation, disponible en général en quelques minutes) au lieu du test fermé. Pour pousser une version au test fermé : Play Console → Tests internes → « Promouvoir la release ». Réglable par la variable `PLAY_TRACK` du dépôt (`internal`, `alpha`, `production`).
 - Aucun changement dans l'appli.

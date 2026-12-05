@@ -134,7 +134,8 @@ fun SettingsScreen(model: Model) {
 
             // ---------------------------------------------------------- l'application
             Card("L'application") {
-                Link("Chercher une mise à jour", model.updateState ?: "Version ${BuildConfig.VERSION_NAME} installée. Google Play propose l'installation s'il y en a une plus récente.", Ic.Phone) {
+                Link("Chercher une mise à jour", model.updateState ?: if (Updates.essai) "Version ${BuildConfig.VERSION_NAME} installée. Variante d'essai : la mise à jour se télécharge depuis GitHub."
+                    else "Version ${BuildConfig.VERSION_NAME} installée. Google Play propose l'installation s'il y en a une plus récente.", Ic.Phone) {
                     if (activity != null) Updates.check(activity, model)
                 }
                 Divider()
