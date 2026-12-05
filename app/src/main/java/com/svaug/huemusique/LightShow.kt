@@ -110,6 +110,12 @@ object Dj {
     /** Impact (touche Entrée) : à l'instant impactAt, toutes les lampes claquent ENSEMBLE dans la teinte impactHue, puis retombent. */
     @Volatile var impactHue = 0f
     @Volatile var impactAt = 0L
+    /**
+     * « Beat » : un coup sec sur UNE lampe. beatAt[i] = instant (ms) du dernier coup donné à la lampe n° i.
+     * La lampe monte d'un coup à 100 % (au-delà du réglage de luminosité maximum) puis retombe très vite.
+     * Chaque nouvel appui relance le coup : on peut ainsi battre le rythme à la main sur une lampe.
+     */
+    val beatAt = LongArray(32)
     /** Le téléphone vient d'être secoué : flash blanc jusqu'à cet instant (ms). */
     @Volatile var shakeUntil = 0L
 
@@ -117,6 +123,7 @@ object Dj {
         touching = false; touching2 = false; flash = false; strobe = false; black = false; wave = false
         rainbow = false; storm = false; heart = false; siren = false; lockHue = -1f; shakeUntil = 0L; solo = 0
         keyHue = -1f; keyHue2 = -1f; hitUntil = 0L; impactAt = 0L
+        beatAt.fill(0L)
     }
 }
 
@@ -143,6 +150,10 @@ class LightShow(
     private val fast = stream != null
     /** Durée de l'« impact » (touche Entrée), en millisecondes. */
     private val IMPACT_MS = 500L
+    /** Durée d'un « beat » sur une lampe : un coup sec, donc court. */
+    private val BEAT_MS = 260L
+    /** Dernier coup déjà pris en compte pour chaque lampe (pour repérer un nouvel appui). */
+    private val beatSeen = LongArray(32)
     /** Durée d'un battement (ms), donnée par le tempo détecté ou tapé. */
     @Volatile var beatMs = 500L
     /** Appelé si le flux du mode fluide s'interrompt. */
@@ -413,6 +424,7 @@ class LightShow(
         for (i in 0 until n) {
             val t = targets[i]
             if (!t.white) continue
+            if (now - d.beatAt[i % 32] in 0 until BEAT_MS) continue   // un « beat » en cours sur cette lampe : on le laisse claquer
             // Une vague lente propre à chaque lampe (périodes ~7 s et ~11 s, décalées d'une lampe à l'autre)
             val drift = 0.5f + 0.5f * kotlin.math.sin(now / 1100.0 + i * 2.1).toFloat()
             val slow = 0.5f + 0.5f * kotlin.math.sin(now / 1750.0 + i * 1.3).toFloat()
@@ -526,6 +538,21 @@ class LightShow(
                 if (bri > t.bri) { t.bri = bri; t.off = false }
                 t.tt = 0
             }
+        }
+        // Beat : un coup sec sur une lampe. On part de 254, le maximum ABSOLU de la lampe : le réglage de luminosité
+        // maximum de l'appli ne s'applique pas ici, c'est ce qui fait ressortir le coup au-dessus du reste.
+        if (!d.black) for (i in 0 until n) {
+            val at = d.beatAt[i % 32]
+            val a = now - at
+            if (a !in 0 until BEAT_MS) continue
+            val t = targets[i]
+            val k = 1f - a.toFloat() / BEAT_MS
+            val bri = (254 * k).roundToInt()
+            if (bri > t.bri) { t.bri = bri; t.off = false }
+            if (a < 50) t.sat = t.sat / 3                 // les 50 premières millisecondes : presque blanc, pour le « claquement »
+            t.tt = 0
+            // Nouvel appui : cette lampe passe en tête de file pour l'envoi
+            if (beatSeen[i % 32] != at) { beatSeen[i % 32] = at; t.urgent = true }
         }
         // Solo (clavier) : par-dessus tout le reste, les lampes jouées sont à fond et les autres passent au noir.
         // Au-delà de 31 lampes on reboucle (un entier n'a que 32 bits) : largement assez pour une maison.

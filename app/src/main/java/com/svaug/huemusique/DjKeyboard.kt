@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
  *  - rangée A Z E R T Y U I O P : dix couleurs. Appui bref = flash de cette couleur ; touche tenue = les lampes
  *    restent dans cette teinte EN GARDANT le rythme ; deux touches = deux couleurs, une lampe sur deux
  *  - rangée Q S D F G H J K L M : jouer les lampes une par une (solo), plusieurs touches = plusieurs lampes
+ *  - rangée W X C V B N , ; : ! : « beat », un coup sec à 100 % sur une lampe (au-delà du maximum réglé), relancé à chaque appui
  *  - chiffres du haut 1 à 9     : les ambiances (Fête, Club, Disco…)
  *  - ↑ ↓ = luminosité · ← → = effet précédent / suivant · Échap = tout relâcher
  */
@@ -31,6 +32,7 @@ object DjKeys {
     val COLOR_ROW = intArrayOf(16, 17, 18, 19, 20, 21, 22, 23, 24, 25)   // A Z E R T Y U I O P (AZERTY)
     val SOLO_ROW = intArrayOf(30, 31, 32, 33, 34, 35, 36, 37, 38, 39)    // Q S D F G H J K L M
     val DIGIT_ROW = intArrayOf(2, 3, 4, 5, 6, 7, 8, 9, 10)               // 1 à 9 au-dessus des lettres
+    val BEAT_ROW = intArrayOf(44, 45, 46, 47, 48, 49, 50, 51, 52, 53)    // W X C V B N , ; : ! (rangée du bas)
     /** Teintes des dix touches de couleur, en degrés : du rouge au rose en passant par tout l'arc-en-ciel. */
     val HUES = floatArrayOf(0f, 28f, 55f, 110f, 165f, 195f, 235f, 270f, 300f, 335f)
     private val HUE_NAMES = listOf("Rouge", "Orange", "Jaune", "Vert", "Turquoise", "Cyan", "Bleu", "Violet", "Magenta", "Rose")
@@ -46,6 +48,7 @@ object DjKeys {
     fun effectOf(sc: Int): String? {
         COLOR_ROW.indexOf(sc).let { if (it >= 0) return "couleur ${HUE_NAMES[it]}" }
         SOLO_ROW.indexOf(sc).let { if (it >= 0) return "lampe ${it + 1} en solo" }
+        BEAT_ROW.indexOf(sc).let { if (it >= 0) return "beat sur la lampe ${it + 1}" }
         DIGIT_ROW.indexOf(sc).let { if (it >= 0) return "ambiance ${Ambiances.builtIn.getOrNull(it)?.name ?: "—"}" }
         return when (sc) {
             71, 82 -> "Flash"; 72, 57 -> "Strobo"; 73 -> "Noir"; 75 -> "Vague"; 76 -> "Arc-en-ciel"; 77 -> "Éclairs"
@@ -82,6 +85,9 @@ object DjKeys {
             KeyEvent.KEYCODE_A -> 30; KeyEvent.KEYCODE_S -> 31; KeyEvent.KEYCODE_D -> 32; KeyEvent.KEYCODE_F -> 33
             KeyEvent.KEYCODE_G -> 34; KeyEvent.KEYCODE_H -> 35; KeyEvent.KEYCODE_J -> 36; KeyEvent.KEYCODE_K -> 37
             KeyEvent.KEYCODE_L -> 38; KeyEvent.KEYCODE_SEMICOLON -> 39
+            KeyEvent.KEYCODE_Z -> 44; KeyEvent.KEYCODE_X -> 45; KeyEvent.KEYCODE_C -> 46; KeyEvent.KEYCODE_V -> 47
+            KeyEvent.KEYCODE_B -> 48; KeyEvent.KEYCODE_N -> 49; KeyEvent.KEYCODE_M -> 50; KeyEvent.KEYCODE_COMMA -> 51
+            KeyEvent.KEYCODE_PERIOD -> 52; KeyEvent.KEYCODE_SLASH -> 53
             in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> e.keyCode - KeyEvent.KEYCODE_1 + 2
             KeyEvent.KEYCODE_NUMPAD_7 -> 71; KeyEvent.KEYCODE_NUMPAD_8 -> 72; KeyEvent.KEYCODE_NUMPAD_9 -> 73
             KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> 74
@@ -164,6 +170,12 @@ object DjKeys {
             // Si la touche reste enfoncée, pushColors garde ensuite la teinte, au rythme de la musique.
             if (first) { Dj.hitHue = HUES[c]; Dj.hitUntil = System.currentTimeMillis() + 180 }
             pushColors()
+            return true
+        }
+        val b = BEAT_ROW.indexOf(sc)
+        if (b >= 0) {
+            // Beat : un coup sec sur cette lampe, relancé à chaque appui (la répétition automatique d'une touche tenue ne compte pas)
+            if (first) Dj.beatAt[b] = System.currentTimeMillis()
             return true
         }
         val l = SOLO_ROW.indexOf(sc)

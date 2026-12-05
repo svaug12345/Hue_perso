@@ -406,6 +406,10 @@ private fun KeyboardPanel(onClose: () -> Unit) {
         RowLabel("Rangée Q S D F… : une lampe par touche (les autres au noir)")
         KeyRow { for ((i, sc) in DjKeys.SOLO_ROW.withIndex()) KeyCap("QSDFGHJKLM"[i].toString(), "${i + 1}", sc, SV.Surface, Modifier.weight(1f)) }
 
+        // ---- rangée du bas : un « beat » par lampe
+        RowLabel("Rangée W X C V… : beat, un coup sec à fond sur une lampe (rappuie pour battre le rythme)")
+        KeyRow { for ((i, sc) in DjKeys.BEAT_ROW.withIndex()) KeyCap("WXCVBN,;:!"[i].toString(), "${i + 1}", sc, SV.Surface, Modifier.weight(1f)) }
+
         // ---- pavé numérique : les effets, dessinés comme sur le clavier
         RowLabel("Pavé numérique : effets (tant que la touche est enfoncée)")
         val pad = listOf(
