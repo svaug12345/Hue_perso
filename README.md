@@ -7,6 +7,13 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.8.0 — DJ au clavier, retours du premier essai (le clavier MX Keys S fonctionne)
+- **Touches de couleur** : appui bref = flash franc de la couleur (180 ms, `Dj.hitHue/hitUntil`) ; touche tenue = les lampes prennent la teinte **en gardant le rythme** (`Dj.keyHue/keyHue2` n'imposent que la teinte, plus la luminosité).
+- **Entrée = Impact** : toutes les lampes claquent ensemble (éclat blanc de 60 ms puis une couleur au hasard) et retombent en 0,5 s (`Dj.impactAt/impactHue`). Le tempo passe sur **Tab**.
+- **Espace = Strobo** (en plus du 8 du pavé), et strobo plus puissant en mode fluide : 80 ms allumé / 80 ms éteint au lieu de 35 / 55 (le pont ne relaie que 25 ordres/s, les flashs trop courts se perdaient).
+- **Solo** : la lampe jouée s'allume à fond.
+- Rappel de la dernière touche plus gros sous le tempo ; vue Clavier mise à jour.
+
 ## Nouveautés v3.7.3
 - **Vue « clavier »** dans l'onglet DJ (bouton « Clavier ») : le clavier dessiné à l'écran, chaque touche avec son effet ; une touche tapée s'allume et son effet s'affiche en clair (« NUMPAD 7 → Flash »). Indique aussi si Android voit un clavier relié, et lequel. Remplace l'ancienne boîte de dialogue (une boîte de dialogue est une autre fenêtre : elle captait les touches à la place du mode DJ).
 - Rappel de la dernière touche sous l'en-tête de l'onglet DJ.

@@ -147,7 +147,7 @@ fun DjScreen(model: Model, act: MainActivity) {
         // Dès qu'une touche du clavier arrive, on rappelle ici ce qu'elle fait (toucher = ouvrir la vue clavier)
         DjKeys.last?.let { last ->
             Text(
-                "⌨  $last", style = MaterialTheme.typography.labelMedium, color = SV.Teal, maxLines = 1,
+                "⌨  $last", style = MaterialTheme.typography.titleMedium, color = SV.Teal, maxLines = 1,
                 modifier = Modifier.fillMaxWidth().clickable { showKeys = true }.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
             )
         }
@@ -395,7 +395,7 @@ private fun KeyboardPanel(onClose: () -> Unit) {
         )
 
         // ---- rangée du haut : couleurs (chaque touche a la couleur qu'elle envoie)
-        RowLabel("Rangée A Z E R T Y… : couleurs (deux touches = deux couleurs)")
+        RowLabel("Rangée A Z E R T Y… : appui bref = flash de la couleur ; tenue = cette teinte, en rythme")
         KeyRow {
             for ((i, sc) in DjKeys.COLOR_ROW.withIndex())
                 KeyCap("AZERTYUIOP"[i].toString(), null, sc, Color.hsv(DjKeys.HUES[i], 0.85f, 0.75f), Modifier.weight(1f))
@@ -410,10 +410,17 @@ private fun KeyboardPanel(onClose: () -> Unit) {
         val pad = listOf(
             listOf(Triple("7", "Flash", 71), Triple("8", "Strobo", 72), Triple("9", "Noir", 73), Triple("−", "Lumin. −", 74)),
             listOf(Triple("4", "Vague", 75), Triple("5", "Arc-en-ciel", 76), Triple("6", "Éclairs", 77), Triple("+", "Lumin. +", 78)),
-            listOf(Triple("1", "Cœur", 79), Triple("2", "Sirène", 80), Triple("3", "—", 81), Triple("Entrée", "Tempo", 96)),
-            listOf(Triple("0", "Flash", 82), Triple(".", "Relâcher", 83), Triple("Espace", "Flash", 57), Triple("Échap", "Relâcher", 1)),
+            listOf(Triple("1", "Cœur", 79), Triple("2", "Sirène", 80), Triple("3", "—", 81), Triple("Entrée", "Impact", 96)),
+            listOf(Triple("0", "Flash", 82), Triple(".", "Relâcher", 83), Triple("Échap", "Relâcher", 1), Triple("Tab", "Tempo", 15)),
         )
         for (line in pad) KeyRow { for ((key, what, sc) in line) KeyCap(key, what, sc, SV.Surface, Modifier.weight(1f), tall = true) }
+
+        // ---- les deux grandes touches, faciles à trouver sans regarder
+        RowLabel("Grandes touches")
+        KeyRow {
+            KeyCap("Espace", "Strobo", 57, SV.Surface, Modifier.weight(2f), tall = true)
+            KeyCap("Entrée", "Impact : toutes ensemble", 28, SV.Surface, Modifier.weight(1.4f), tall = true)
+        }
 
         // ---- flèches
         RowLabel("Flèches")

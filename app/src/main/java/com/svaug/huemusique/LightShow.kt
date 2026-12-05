@@ -98,12 +98,25 @@ object Dj {
      * 0 = pas de solo. Sinon, seules les lampes dont le bit est à 1 restent allumées, les autres passent au noir.
      */
     @Volatile var solo = 0
+    /**
+     * Couleur(s) tenue(s) au clavier (-1 = aucune) : les lampes prennent cette teinte mais GARDENT le rythme de la musique
+     * (leur luminosité continue de danser). keyHue2 = seconde couleur, donnée à une lampe sur deux.
+     */
+    @Volatile var keyHue = -1f
+    @Volatile var keyHue2 = -1f
+    /** Flash de couleur : toutes les lampes à fond dans la teinte hitHue jusqu'à l'instant hitUntil (ms). Appui bref sur une couleur. */
+    @Volatile var hitHue = 0f
+    @Volatile var hitUntil = 0L
+    /** Impact (touche Entrée) : à l'instant impactAt, toutes les lampes claquent ENSEMBLE dans la teinte impactHue, puis retombent. */
+    @Volatile var impactHue = 0f
+    @Volatile var impactAt = 0L
     /** Le téléphone vient d'être secoué : flash blanc jusqu'à cet instant (ms). */
     @Volatile var shakeUntil = 0L
 
     fun reset() {
         touching = false; touching2 = false; flash = false; strobe = false; black = false; wave = false
         rainbow = false; storm = false; heart = false; siren = false; lockHue = -1f; shakeUntil = 0L; solo = 0
+        keyHue = -1f; keyHue2 = -1f; hitUntil = 0L; impactAt = 0L
     }
 }
 
@@ -122,6 +135,8 @@ class LightShow(
 ) {
     /** Mode fluide : permet des effets beaucoup plus rapides (vrai stroboscope). */
     private val fast = stream != null
+    /** Durée de l'« impact » (touche Entrée), en millisecondes. */
+    private val IMPACT_MS = 500L
     /** Durée d'un battement (ms), donnée par le tempo détecté ou tapé. */
     @Volatile var beatMs = 500L
     /** Appelé si le flux du mode fluide s'interrompt. */
@@ -378,6 +393,8 @@ class LightShow(
     private fun whiteLamps(n: Int, now: Long) {
         val d = Dj
         if (d.black || d.flash || d.strobe || d.storm || d.solo != 0 || now < d.shakeUntil) return
+        // Flash de couleur et impact : les blanches claquent avec les autres (dans leur blanc), on ne les tamise pas
+        if (now < d.hitUntil || now - d.impactAt in 0 until IMPACT_MS) return
         for (i in 0 until n) {
             val t = targets[i]
             if (!t.white) continue
@@ -397,13 +414,20 @@ class LightShow(
         val d = Dj
         val white = degToHue(40f)
         if (d.lockHue >= 0f) for (t in targets) { t.hue = degToHue(d.lockHue); t.sat = 254 }
+        // Couleur tenue au clavier : on impose la teinte, on NE TOUCHE PAS à la luminosité → le rythme continue
+        if (d.keyHue >= 0f) for (i in 0 until n) {
+            val t = targets[i]
+            t.hue = degToHue(if (d.keyHue2 >= 0f && i % 2 == 1) d.keyHue2 else d.keyHue); t.sat = 254
+        }
         when {
             d.black -> for (t in targets) { t.off = true; t.bri = 1; t.tt = 0 }
             // Flash : touche maintenue, ou téléphone secoué
             d.flash || now < d.shakeUntil -> for (t in targets) { t.hue = white; t.sat = 0; t.bri = 254; t.tt = 0 }
             d.strobe -> {
-                // ~11 flashs/s en fluide ; ~2,5/s en classique (limite du pont)
-                val lit = if (fast) now % 90 < 35 else now % 400 < 160
+                // En fluide : 6 flashs/s, allumé 80 ms puis éteint 80 ms. Le pont ne relaie les ordres aux lampes
+                // que 25 fois par seconde (toutes les 40 ms) : un flash plus court risquait de tomber entre deux envois
+                // et la lampe n'avait pas le temps d'atteindre sa pleine puissance. En classique : ~2,5/s (limite du pont).
+                val lit = if (fast) now % 160 < 80 else now % 400 < 160
                 for (t in targets) {
                     t.hue = white; t.sat = 0; t.tt = 0
                     t.bri = if (lit) 254 else 1
@@ -450,6 +474,8 @@ class LightShow(
                     t.tt = if (fast) 0 else 2
                 }
             }
+            // Flash de couleur (appui sur une touche de couleur) : tout à fond dans cette teinte, un court instant
+            now < d.hitUntil -> for (t in targets) { t.hue = degToHue(d.hitHue); t.sat = 254; t.bri = 254; t.off = false; t.tt = 0 }
             d.touching -> for (i in 0 until n) {
                 val t = targets[i]
                 // Deux doigts : les lampes paires suivent le premier, les impaires le second
@@ -468,16 +494,32 @@ class LightShow(
                 }
             }
         }
-        // Solo (clavier) : par-dessus tout le reste, on éteint les lampes qui ne sont pas jouées.
+        // Impact (Entrée) : toutes les lampes claquent ensemble, à fond, puis retombent en une demi-seconde vers la musique.
+        // On ne fait que RELEVER la luminosité (jamais la baisser) : la retombée se fond dans le rythme.
+        val age = now - d.impactAt
+        val impact = age in 0 until IMPACT_MS && !d.black
+        if (impact) {
+            val k = 1f - age.toFloat() / IMPACT_MS            // 1 au moment du coup → 0 à la fin
+            val bri = (254 * k * k).roundToInt()              // retombée rapide au début, douce à la fin
+            for (t in targets) {
+                t.hue = degToHue(d.impactHue); t.sat = if (age < 60) 0 else 254   // un éclat blanc de 60 ms, puis la couleur
+                if (bri > t.bri) { t.bri = bri; t.off = false }
+                t.tt = 0
+            }
+        }
+        // Solo (clavier) : par-dessus tout le reste, les lampes jouées sont à fond et les autres passent au noir.
         // Au-delà de 31 lampes on reboucle (un entier n'a que 32 bits) : largement assez pour une maison.
         if (d.solo != 0) for (i in 0 until n) {
-            if ((d.solo shr (i % 31)) and 1 == 0) { val t = targets[i]; t.off = fast; t.bri = 1; t.tt = 0 }
+            val t = targets[i]
+            if ((d.solo shr (i % 31)) and 1 == 0) { t.off = fast; t.bri = 1; t.tt = 0 }
+            else if (!d.black) { t.bri = 254; t.off = false; t.tt = 0 }   // bien visible : la lampe jouée s'allume plein pot
         }
-        // Une commande DJ vient de changer : toutes les lampes passent en priorité
-        val sig = d.solo * 2048 + (if (d.black) 1 else 0) + (if (d.flash || now < d.shakeUntil) 2 else 0) + (if (d.strobe) 4 else 0) +
-            (if (d.touching) 8 else 0) + (if (d.wave) 16 else 0) + (if (d.lockHue >= 0f) 32 else 0) +
-            (if (d.rainbow) 64 else 0) + (if (d.storm) 128 else 0) + (if (d.heart) 256 else 0) + (if (d.siren) 512 else 0) +
-            (if (d.touching2) 1024 else 0)
+        // Une commande DJ vient de changer : toutes les lampes passent en priorité.
+        // On résume l'état des commandes en un seul nombre ; s'il change, c'est qu'une commande a bougé.
+        val sig = java.util.Objects.hash(
+            d.solo, d.black, d.flash || now < d.shakeUntil, d.strobe, d.touching, d.touching2, d.wave, d.lockHue >= 0f,
+            d.rainbow, d.storm, d.heart, d.siren, d.keyHue, d.keyHue2, now < d.hitUntil, impact,
+        )
         if (sig != lastDjSig) {
             lastDjSig = sig
             for (t in targets) t.urgent = true

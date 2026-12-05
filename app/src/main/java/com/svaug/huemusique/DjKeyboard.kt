@@ -18,11 +18,13 @@ import androidx.compose.runtime.setValue
  *
  * Disposition :
  *  - pavé numérique  : 7 Flash · 8 Strobo · 9 Noir · 4 Vague · 5 Arc-en-ciel · 6 Éclairs · 1 Cœur · 2 Sirène
- *                      0 Flash · Entrée = battre le tempo · + / − = luminosité · point = tout relâcher
- *  - rangée A Z E R T Y U I O P : dix couleurs (deux touches à la fois = deux couleurs, une lampe sur deux)
+ *                      0 Flash · + / − = luminosité · point = tout relâcher
+ *  - Espace = Strobo · Entrée = Impact (toutes les lampes claquent ensemble) · Tab = battre le tempo
+ *  - rangée A Z E R T Y U I O P : dix couleurs. Appui bref = flash de cette couleur ; touche tenue = les lampes
+ *    restent dans cette teinte EN GARDANT le rythme ; deux touches = deux couleurs, une lampe sur deux
  *  - rangée Q S D F G H J K L M : jouer les lampes une par une (solo), plusieurs touches = plusieurs lampes
  *  - chiffres du haut 1 à 9     : les ambiances (Fête, Club, Disco…)
- *  - Espace = Flash · ↑ ↓ = luminosité · ← → = effet précédent / suivant · Échap = tout relâcher
+ *  - ↑ ↓ = luminosité · ← → = effet précédent / suivant · Échap = tout relâcher
  */
 object DjKeys {
     // ---- positions des touches (scan codes Linux, les mêmes sur tous les claviers)
@@ -46,8 +48,8 @@ object DjKeys {
         SOLO_ROW.indexOf(sc).let { if (it >= 0) return "lampe ${it + 1} en solo" }
         DIGIT_ROW.indexOf(sc).let { if (it >= 0) return "ambiance ${Ambiances.builtIn.getOrNull(it)?.name ?: "—"}" }
         return when (sc) {
-            71, 82, 57 -> "Flash"; 72 -> "Strobo"; 73 -> "Noir"; 75 -> "Vague"; 76 -> "Arc-en-ciel"; 77 -> "Éclairs"
-            79 -> "Cœur"; 80 -> "Sirène"; 96 -> "battre le tempo"
+            71, 82 -> "Flash"; 72, 57 -> "Strobo"; 73 -> "Noir"; 75 -> "Vague"; 76 -> "Arc-en-ciel"; 77 -> "Éclairs"
+            79 -> "Cœur"; 80 -> "Sirène"; 28, 96 -> "Impact (toutes les lampes ensemble)"; 15 -> "battre le tempo"
             78, 103 -> "luminosité +"; 74, 108 -> "luminosité −"
             105 -> "effet précédent"; 106 -> "effet suivant"; 83, 1 -> "tout relâcher"
             else -> null
@@ -87,7 +89,7 @@ object DjKeys {
             KeyEvent.KEYCODE_NUMPAD_ADD -> 78
             KeyEvent.KEYCODE_NUMPAD_1 -> 79; KeyEvent.KEYCODE_NUMPAD_2 -> 80; KeyEvent.KEYCODE_NUMPAD_3 -> 81
             KeyEvent.KEYCODE_NUMPAD_0 -> 82; KeyEvent.KEYCODE_NUMPAD_DOT -> 83; KeyEvent.KEYCODE_NUMPAD_ENTER -> 96
-            KeyEvent.KEYCODE_SPACE -> 57; KeyEvent.KEYCODE_ESCAPE -> 1
+            KeyEvent.KEYCODE_SPACE -> 57; KeyEvent.KEYCODE_ESCAPE -> 1; KeyEvent.KEYCODE_ENTER -> 28; KeyEvent.KEYCODE_TAB -> 15
             KeyEvent.KEYCODE_DPAD_UP -> 103; KeyEvent.KEYCODE_DPAD_LEFT -> 105
             KeyEvent.KEYCODE_DPAD_RIGHT -> 106; KeyEvent.KEYCODE_DPAD_DOWN -> 108
             else -> 0
@@ -101,12 +103,17 @@ object DjKeys {
         Dj.reset()
     }
 
-    /** Reporte les touches de couleur enfoncées dans les commandes DJ : la 1re donne la couleur, la 2e la seconde couleur. */
+    /**
+     * Reporte les touches de couleur enfoncées dans les commandes DJ : la 1re donne la teinte, la 2e la seconde teinte.
+     * On n'impose QUE la teinte (Dj.keyHue) : la luminosité reste celle de la musique, donc le rythme continue.
+     */
     private fun pushColors() {
-        if (colors.isEmpty()) { Dj.touching = false; Dj.touching2 = false; return }
-        Dj.hue = HUES[colors[0]]; Dj.level = 1f; Dj.touching = true
-        if (colors.size >= 2) { Dj.hue2 = HUES[colors[1]]; Dj.level2 = 1f; Dj.touching2 = true } else Dj.touching2 = false
+        Dj.keyHue = if (colors.isNotEmpty()) HUES[colors[0]] else -1f
+        Dj.keyHue2 = if (colors.size >= 2) HUES[colors[1]] else -1f
     }
+
+    /** Teinte du dernier « impact », pour ne pas tirer deux fois la même de suite. */
+    private var lastImpact = -1
 
     /**
      * Traite un évènement clavier. Renvoie true si la touche fait partie du mode DJ (elle est alors « consommée »),
@@ -130,8 +137,8 @@ object DjKeys {
 
         // ---- touches à maintenir : actives tant que la touche est enfoncée
         when (sc) {
-            71, 82, 57 -> { Dj.flash = down; return true }      // pavé 7, pavé 0, Espace
-            72 -> { Dj.strobe = down; return true }             // pavé 8
+            71, 82 -> { Dj.flash = down; return true }          // pavé 7, pavé 0
+            72, 57 -> { Dj.strobe = down; return true }         // pavé 8, Espace
             73 -> { Dj.black = down; return true }              // pavé 9
             75 -> { Dj.wave = down; return true }               // pavé 4
             76 -> { Dj.rainbow = down; return true }            // pavé 5
@@ -142,6 +149,9 @@ object DjKeys {
         val c = COLOR_ROW.indexOf(sc)
         if (c >= 0) {
             if (down) { if (c !in colors) colors.add(c) } else colors.remove(c as Any)
+            // À l'appui : un flash franc de cette couleur (c'est tout ce qu'on voit d'un appui bref).
+            // Si la touche reste enfoncée, pushColors garde ensuite la teinte, au rythme de la musique.
+            if (first) { Dj.hitHue = HUES[c]; Dj.hitUntil = System.currentTimeMillis() + 180 }
             pushColors()
             return true
         }
@@ -156,7 +166,14 @@ object DjKeys {
         val a = DIGIT_ROW.indexOf(sc)
         when {
             a >= 0 -> { if (first) Ambiances.builtIn.getOrNull(a)?.let { model.applyAmbiance(it) } }
-            sc == 96 -> { if (first) model.tap() }                                                     // Entrée du pavé : tempo
+            sc == 28 || sc == 96 -> if (first) {                                                       // Entrée (les deux) : impact
+                // Une teinte au hasard, différente de la précédente, pour que chaque coup se voie
+                var i = (0 until HUES.size).random()
+                if (i == lastImpact) i = (i + 3) % HUES.size
+                lastImpact = i
+                Dj.impactHue = HUES[i]; Dj.impactAt = System.currentTimeMillis()
+            }
+            sc == 15 -> { if (first) model.tap() }                                                     // Tab : battre le tempo
             sc == 78 || sc == 103 -> { if (first) model.setBrightness(model.lo, model.hi + 10, save = true) }   // + ou ↑
             sc == 74 || sc == 108 -> { if (first) model.setBrightness(model.lo, (model.hi - 10).coerceAtLeast(model.lo + 10), save = true) }  // − ou ↓
             sc == 105 || sc == 106 -> if (first) {                                                     // ← → : effet précédent / suivant
