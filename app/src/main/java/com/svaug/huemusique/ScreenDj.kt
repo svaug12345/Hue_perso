@@ -84,7 +84,7 @@ fun DjScreen(model: Model, act: MainActivity) {
         view.keepScreenOn = true
         model.djVisible = true   // le clavier d'ordinateur pilote les lampes tant qu'on est ici
         DjKeys.model = model
-        onDispose { view.keepScreenOn = false; model.djVisible = false; DjKeys.clear() }
+        onDispose { view.keepScreenOn = false; model.djVisible = false; DjKeys.clear(); DjKeys.chooseManual(false) }
     }
 
     if (!model.playing) {
@@ -206,6 +206,8 @@ fun DjScreen(model: Model, act: MainActivity) {
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip("Clavier", false) { showKeys = true }
+            // Sans la musique : les lampes restent en veilleuse et ne réagissent qu'aux touches (pour bien voir chaque effet)
+            Chip("Sans la musique", DjKeys.manual) { DjKeys.chooseManual(!DjKeys.manual) }
             Chip(if (latch) "Touches : restent enfoncées" else "Touches : à maintenir", latch) {
                 latch = !latch
                 // En quittant le mode « restent enfoncées », on relâche tout
@@ -369,6 +371,14 @@ private fun KeyboardPanel(onClose: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Jouer au clavier", style = MaterialTheme.typography.headlineSmall, color = SV.Ink, modifier = Modifier.weight(1f))
             Chip("Retour au pad", false, onClose)
+        }
+        // Avec ou sans la musique (aussi sur la touche Retour arrière ⌫ du clavier)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Chip("Sans la musique", DjKeys.manual) { DjKeys.chooseManual(!DjKeys.manual) }
+            Text(
+                if (DjKeys.manual) "Seules les touches font réagir les lampes." else "Les touches s'ajoutent à la musique.",
+                style = MaterialTheme.typography.labelSmall, color = SV.Muted,
+            )
         }
         // ---- état de la liaison
         if (keyboard != null) {

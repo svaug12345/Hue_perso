@@ -116,6 +116,12 @@ object Dj {
      * Chaque nouvel appui relance le coup : on peut ainsi battre le rythme à la main sur une lampe.
      */
     val beatAt = LongArray(32)
+    /**
+     * Mode « sans la musique » : la musique est ignorée, les lampes restent en veilleuse dans les couleurs de la palette
+     * et seules les commandes DJ (clavier, pad, touches) les font réagir. Pratique pour voir exactement ce que fait chaque touche.
+     * (Volontairement pas remis à zéro par reset() : c'est un réglage, pas une touche tenue.)
+     */
+    @Volatile var manual = false
     /** Le téléphone vient d'être secoué : flash blanc jusqu'à cet instant (ms). */
     @Volatile var shakeUntil = 0L
 
@@ -344,8 +350,16 @@ class LightShow(
                 }
                 Mode.EXPLOSION -> explosion(f, n, p)
             }
+            // Mode « sans la musique » : on efface ce que la musique vient de décider et on pose une veilleuse fixe
+            // (≈ 6 % de luminosité, couleurs de la palette). Les commandes DJ s'appliquent ensuite par-dessus.
+            if (Dj.manual) for (i in 0 until n) {
+                val t = targets[i]
+                val k = i % size
+                t.hue = degToHue(p.hues[k].toFloat()); t.sat = p.sats[k]
+                t.bri = 16; t.off = false; t.tt = 2
+            }
             applyDj(n, now)
-            whiteLamps(n, now)
+            if (!Dj.manual) whiteLamps(n, now)
             val t0 = targets[0]
             screenColor = Color.HSVToColor(
                 floatArrayOf(t0.hue * 360f / 65535f, t0.sat / 254f, 0.35f + 0.65f * t0.bri / 254f)
@@ -445,6 +459,7 @@ class LightShow(
         if (d.keyHue >= 0f) for (i in 0 until n) {
             val t = targets[i]
             t.hue = degToHue(if (d.keyHue2 >= 0f && i % 2 == 1) d.keyHue2 else d.keyHue); t.sat = 254
+            if (d.manual) { t.bri = 254; t.tt = 0 }   // sans la musique, pas de rythme à suivre : la couleur tenue est à fond
         }
         // Phase d'un effet qui clignote (strobo, cœur) : chaque bascule compte comme un changement de commande,
         // pour que l'ordre parte tout de suite et, en classique, vers tout le groupe à la fois
@@ -565,7 +580,7 @@ class LightShow(
         // On résume l'état des commandes en un seul nombre ; s'il change, c'est qu'une commande a bougé.
         val sig = java.util.Objects.hash(
             d.solo, d.black, d.flash || now < d.shakeUntil, d.strobe, d.touching, d.touching2, d.wave, d.lockHue >= 0f,
-            d.rainbow, d.storm, d.heart, d.siren, d.keyHue, d.keyHue2, now < d.hitUntil, impact, pulse,
+            d.rainbow, d.storm, d.heart, d.siren, d.keyHue, d.keyHue2, now < d.hitUntil, impact, pulse, d.manual,
         )
         if (sig != lastDjSig) {
             lastDjSig = sig

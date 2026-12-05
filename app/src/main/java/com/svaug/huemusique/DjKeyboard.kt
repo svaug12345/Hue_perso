@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
  *    restent dans cette teinte EN GARDANT le rythme ; deux touches = deux couleurs, une lampe sur deux
  *  - rangée Q S D F G H J K L M : jouer les lampes une par une (solo), plusieurs touches = plusieurs lampes
  *  - rangée W X C V B N , ; : ! : « beat », un coup sec à 100 % sur une lampe (au-delà du maximum réglé), relancé à chaque appui
+ *  - Retour arrière (⌫)         : avec / sans la musique (sans : seules les touches font réagir les lampes)
  *  - chiffres du haut 1 à 9     : les ambiances (Fête, Club, Disco…)
  *  - ↑ ↓ = luminosité · ← → = effet précédent / suivant · Échap = tout relâcher
  */
@@ -55,6 +56,7 @@ object DjKeys {
             79 -> "Cœur"; 80 -> "Sirène"; 28, 96 -> "Impact (toutes les lampes ensemble)"; 15 -> "battre le tempo"
             78, 103 -> "luminosité +"; 74, 108 -> "luminosité −"
             105 -> "effet précédent"; 106 -> "effet suivant"; 83, 1 -> "tout relâcher"
+            14 -> if (manual) "revenir à la musique" else "passer sans la musique"
             else -> null
         }
     }
@@ -95,6 +97,7 @@ object DjKeys {
             KeyEvent.KEYCODE_NUMPAD_ADD -> 78
             KeyEvent.KEYCODE_NUMPAD_1 -> 79; KeyEvent.KEYCODE_NUMPAD_2 -> 80; KeyEvent.KEYCODE_NUMPAD_3 -> 81
             KeyEvent.KEYCODE_NUMPAD_0 -> 82; KeyEvent.KEYCODE_NUMPAD_DOT -> 83; KeyEvent.KEYCODE_NUMPAD_ENTER -> 96
+            KeyEvent.KEYCODE_DEL -> 14
             KeyEvent.KEYCODE_SPACE -> 57; KeyEvent.KEYCODE_ESCAPE -> 1; KeyEvent.KEYCODE_ENTER -> 28; KeyEvent.KEYCODE_TAB -> 15
             KeyEvent.KEYCODE_DPAD_UP -> 103; KeyEvent.KEYCODE_DPAD_LEFT -> 105
             KeyEvent.KEYCODE_DPAD_RIGHT -> 106; KeyEvent.KEYCODE_DPAD_DOWN -> 108
@@ -137,6 +140,14 @@ object DjKeys {
         val name = KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_").replace('_', ' ')
         return press(model, sc, down, first, name)
     }
+
+    /**
+     * Mode « sans la musique » (voir Dj.manual). Tenu ici en état Compose pour que les boutons de l'écran le reflètent ;
+     * chaque changement est recopié dans le moteur.
+     */
+    var manual by mutableStateOf(false)
+        private set
+    fun chooseManual(on: Boolean) { manual = on; Dj.manual = on }
 
     /** Le modèle de l'appli, renseigné par l'onglet DJ : sert aux touches dessinées à l'écran. */
     var model: Model? = null
@@ -204,6 +215,7 @@ object DjKeys {
                 val i = (all.indexOf(model.mode) + (if (sc == 106) 1 else -1) + all.size) % all.size
                 model.chooseAuto(false); model.chooseMode(all[i])
             }
+            sc == 14 -> { if (first) chooseManual(!manual) }                                           // Retour arrière : avec / sans la musique
             sc == 83 || sc == 1 -> { if (first) clear() }                                              // point du pavé, Échap
             else -> return false
         }

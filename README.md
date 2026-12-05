@@ -14,6 +14,7 @@ Retour du 5 déc. : latence, Entrée pas simultanée, strobo lent, solo qui s'é
 - **Strobo** : 12,5 flashs/s en fluide (40/40 ms) ; ~3/s en classique mais synchronisé (ordres de groupe).
 - **Touches de la vue Clavier jouables au doigt** (`DjKeys.touch`).
 - **Beat** (rangée du bas W X C V B N , ; : !) : un coup sec sur UNE lampe, à 100 % absolu (ignore le réglage de luminosité maximum), retombée en 260 ms, relancé à chaque appui pour battre le rythme à la main (`Dj.beatAt`).
+- **Mode « Sans la musique »** (puce dans l'onglet DJ et la vue Clavier, touche Retour arrière) : la musique est ignorée, veilleuse fixe à ~6 % dans les couleurs de la palette, seules les commandes DJ agissent (`Dj.manual`). Se coupe en quittant l'onglet DJ.
 - À vérifier sur place : débit accepté par le pont pour les ordres de groupe (150 ms entre deux) ; la variante « Hue essai » a ses propres réglages, penser à y choisir la zone de divertissement pour le mode fluide.
 
 ## Nouveautés v3.8.0 — DJ au clavier, retours du premier essai (le clavier MX Keys S fonctionne)
