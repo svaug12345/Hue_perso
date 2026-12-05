@@ -7,6 +7,12 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.7.3
+- **Vue « clavier »** dans l'onglet DJ (bouton « Clavier ») : le clavier dessiné à l'écran, chaque touche avec son effet ; une touche tapée s'allume et son effet s'affiche en clair (« NUMPAD 7 → Flash »). Indique aussi si Android voit un clavier relié, et lequel. Remplace l'ancienne boîte de dialogue (une boîte de dialogue est une autre fenêtre : elle captait les touches à la place du mode DJ).
+- Rappel de la dernière touche sous l'en-tête de l'onglet DJ.
+- Seuls les claviers complets sont écoutés (`InputDevice.KEYBOARD_TYPE_ALPHABETIC`), pas les boutons du téléphone.
+- Retour utilisateur du 5 déc. : « le clavier ne fonctionne pas » en 3.7.2, cause non identifiée ; cette vue sert de diagnostic (clavier vu ou non, touches reçues ou non).
+
 ## Nouveautés v3.7.2 — variante « essai »
 - **Hue essai** : la même appli sous un autre identifiant (`com.svaug.huemusique.essai`, type de build `essai` dans `app/build.gradle.kts`). Elle s'installe **à côté** de la version Google Play, depuis un fichier APK publié sur GitHub environ 4 minutes après chaque envoi sur `main`, sans attendre Google.
   - lien fixe : https://github.com/svaug12345/Hue_perso/releases/latest/download/HueMusique-essai.apk

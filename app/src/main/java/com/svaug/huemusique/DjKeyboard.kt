@@ -1,6 +1,11 @@
 package com.svaug.huemusique
 
+import android.view.InputDevice
 import android.view.KeyEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * Le mode DJ joué sur un CLAVIER d'ordinateur (Bluetooth ou avec récepteur USB), par exemple un Logitech MX Keys.
@@ -21,11 +26,42 @@ import android.view.KeyEvent
  */
 object DjKeys {
     // ---- positions des touches (scan codes Linux, les mêmes sur tous les claviers)
-    private val COLOR_ROW = intArrayOf(16, 17, 18, 19, 20, 21, 22, 23, 24, 25)   // A Z E R T Y U I O P (AZERTY)
-    private val SOLO_ROW = intArrayOf(30, 31, 32, 33, 34, 35, 36, 37, 38, 39)    // Q S D F G H J K L M
-    private val DIGIT_ROW = intArrayOf(2, 3, 4, 5, 6, 7, 8, 9, 10)               // 1 à 9 au-dessus des lettres
+    val COLOR_ROW = intArrayOf(16, 17, 18, 19, 20, 21, 22, 23, 24, 25)   // A Z E R T Y U I O P (AZERTY)
+    val SOLO_ROW = intArrayOf(30, 31, 32, 33, 34, 35, 36, 37, 38, 39)    // Q S D F G H J K L M
+    val DIGIT_ROW = intArrayOf(2, 3, 4, 5, 6, 7, 8, 9, 10)               // 1 à 9 au-dessus des lettres
     /** Teintes des dix touches de couleur, en degrés : du rouge au rose en passant par tout l'arc-en-ciel. */
-    private val HUES = floatArrayOf(0f, 28f, 55f, 110f, 165f, 195f, 235f, 270f, 300f, 335f)
+    val HUES = floatArrayOf(0f, 28f, 55f, 110f, 165f, 195f, 235f, 270f, 300f, 335f)
+    private val HUE_NAMES = listOf("Rouge", "Orange", "Jaune", "Vert", "Turquoise", "Cyan", "Bleu", "Violet", "Magenta", "Rose")
+
+    // ---- ce que l'écran affiche (états Compose : l'écran se redessine tout seul quand ils changent)
+    /** Touches actuellement enfoncées (par position), pour les allumer sur le clavier dessiné à l'écran. */
+    val pressed = mutableStateMapOf<Int, Boolean>()
+    /** Dernière touche reçue et son effet, en clair (ex. « A → couleur Rouge ») ; null tant qu'aucune touche n'est arrivée. */
+    var last by mutableStateOf<String?>(null)
+        private set
+
+    /** Ce que fait la touche à cette position, en clair ; null si elle ne sert à rien dans le mode DJ. */
+    fun effectOf(sc: Int): String? {
+        COLOR_ROW.indexOf(sc).let { if (it >= 0) return "couleur ${HUE_NAMES[it]}" }
+        SOLO_ROW.indexOf(sc).let { if (it >= 0) return "lampe ${it + 1} en solo" }
+        DIGIT_ROW.indexOf(sc).let { if (it >= 0) return "ambiance ${Ambiances.builtIn.getOrNull(it)?.name ?: "—"}" }
+        return when (sc) {
+            71, 82, 57 -> "Flash"; 72 -> "Strobo"; 73 -> "Noir"; 75 -> "Vague"; 76 -> "Arc-en-ciel"; 77 -> "Éclairs"
+            79 -> "Cœur"; 80 -> "Sirène"; 96 -> "battre le tempo"
+            78, 103 -> "luminosité +"; 74, 108 -> "luminosité −"
+            105 -> "effet précédent"; 106 -> "effet suivant"; 83, 1 -> "tout relâcher"
+            else -> null
+        }
+    }
+
+    /** Un « vrai » clavier : matériel (pas le clavier à l'écran) et complet (pas les boutons de volume du téléphone). */
+    private fun isRealKeyboard(d: InputDevice?) =
+        d != null && !d.isVirtual && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+
+    /** Nom du clavier d'ordinateur relié au téléphone, ou null s'il n'y en a pas (sert à dire à l'écran si Android le voit). */
+    fun keyboardName(): String? = try {
+        InputDevice.getDeviceIds().map { InputDevice.getDevice(it) }.firstOrNull { isRealKeyboard(it) }?.name
+    } catch (e: Exception) { null }
 
     /** Touches de couleur actuellement enfoncées, dans l'ordre où on les a enfoncées (positions 0..9). */
     private val colors = ArrayList<Int>()
@@ -61,6 +97,7 @@ object DjKeys {
     /** Tout relâcher (en quittant l'onglet DJ, ou avec Échap / le point du pavé numérique). */
     fun clear() {
         colors.clear()
+        pressed.clear()
         Dj.reset()
     }
 
@@ -77,11 +114,19 @@ object DjKeys {
      */
     fun handle(model: Model, e: KeyEvent): Boolean {
         // On ne s'occupe que des vrais claviers, pas du clavier à l'écran ni des boutons du téléphone
-        if (e.device?.isVirtual != false) return false
+        if (!isRealKeyboard(e.device)) return false
         val down = when (e.action) { KeyEvent.ACTION_DOWN -> true; KeyEvent.ACTION_UP -> false; else -> return false }
         val sc = scanOf(e)
         // Une touche tenue se « répète » toute seule : on ignore ces répétitions (mais on les consomme)
         val first = down && e.repeatCount == 0
+
+        // ---- pour l'affichage : quelle touche, et ce qu'elle fait (même si elle ne fait rien : ça aide à comprendre)
+        if (down) pressed[sc] = true else pressed.remove(sc)
+        if (first) {
+            // Le nom Android de la touche (« KEYCODE_NUMPAD_7 » → « NUMPAD 7 ») ; pour les lettres, l'écran dessiné fait foi
+            val name = KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_").replace('_', ' ')
+            last = effectOf(sc)?.let { "$name → $it" } ?: "$name : pas d'effet (position $sc)"
+        }
 
         // ---- touches à maintenir : actives tant que la touche est enfoncée
         when (sc) {
