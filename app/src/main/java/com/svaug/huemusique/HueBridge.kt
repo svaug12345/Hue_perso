@@ -333,6 +333,9 @@ class HueBridge(val ip: String, var user: String?) {
         // ---- dans quelle pièce est chaque lampe ?
         val roomOf = HashMap<String, String>()
         for (r in rooms()) for (l in r.lights) roomOf[l] = r.name
+        // ---- dans quelle zone de divertissement est chaque lampe ? (c'est ce qui décide si elle réagit en mode fluide)
+        val zoneOf = HashMap<String, String>()
+        try { for (a in entertainmentAreas()) for (l in a.lightIds) zoneOf[l] = a.name } catch (e: Exception) { }
         // ---- ce que seule l'API v2 sait : effets spéciaux et dégradé (facultatif : on s'en passe si elle ne répond pas)
         val fxOf = HashMap<String, List<String>>()
         val gradient = HashSet<String>()
@@ -370,7 +373,9 @@ class HueBridge(val ip: String, var user: String?) {
                 Triple("Couleurs", color, if (color && gamut.isNotBlank()) "gamme $gamut" else null),
                 Triple("Effets spéciaux (bougie, feu…)", fx.isNotEmpty(), if (fx.isNotEmpty()) "${fx.size} effets" else null),
                 Triple("Dégradé de plusieurs couleurs", id in gradient, null),
-                Triple("Mode fluide (zone de divertissement)", stream, null),
+                Triple("Compatible mode fluide", stream, if (stream) null else "suit en mode classique, moins réactif"),
+                Triple("Dans une zone de divertissement", id in zoneOf,
+                    zoneOf[id] ?: if (stream) "à ajouter à la zone dans l'appli Philips Hue" else null),
                 Triple("Danse avec la musique", dim, when { !dim -> null; color -> "en couleurs"; else -> "en blanc tamisé" }),
             )
             val facts = ArrayList<Pair<String, String>>()
@@ -513,6 +518,14 @@ class HueBridge(val ip: String, var user: String?) {
     /** Commande pour toute une pièce d'un coup ("0" = toutes les lampes de la maison). */
     fun setGroup(id: String, action: JSONObject) {
         call("PUT", "/api/$user/groups/$id/action", action)
+    }
+
+    /** Les lampes dont on peut régler l'intensité (donc pas les prises connectées, qui ne font qu'allumé / éteint). */
+    fun dimmableIds(): Set<String> {
+        val all = getObject("/api/$user/lights")
+        val out = HashSet<String>()
+        for (id in all.keys()) if (all.getJSONObject(id).optJSONObject("state")?.has("bri") == true) out.add(id)
+        return out
     }
 
     fun setState(id: String, state: JSONObject) {

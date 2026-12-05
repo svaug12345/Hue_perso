@@ -7,6 +7,13 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.14.0 — fluide + lampes hors zone, comparatif du matériel
+Retour du 5 déc. : en mode fluide, 2 lampes de la pièce ne réagissaient pas (elles ne sont pas dans la zone de divertissement).
+- **Mode fluide « hybride »** (`ShowEngine.show2`) : en fluide, les autres lampes à intensité réglable des pièces de la zone sont pilotées en parallèle par un second `LightShow` en mode classique (même musique, mêmes touches, numérotées après celles de la zone pour le solo et les beats via `indexOffset`). Elles sont photographiées et remises en état à l'arrêt comme les autres.
+- **Écran Matériel** (`ScreenDevices.kt`) : filtres (Couleur, Blanc seulement, Dans la zone fluide, Hors zone fluide, Avec effets, Mise à jour prête, Non joignables, Accessoires) et **tableau comparatif** « Comparer » (une ligne par ampoule, ✓/✕ par capacité, lumens, tri en touchant un titre de colonne, fiche dépliable sous la ligne).
+- Fiches : nouvelle ligne « Dans une zone de divertissement » (nom de la zone, ou conseil de l'ajouter dans l'appli Philips Hue) ; « Mode fluide » renommé « Compatible mode fluide ».
+- Non testé sur le pont : seulement compilé. À surveiller : les lampes hors zone restent en mode classique (moins réactives, une par une hors ordres de groupe).
+
 ## Nouveautés v3.13.0 — DJ sans lancer la musique
 - **Séance « DJ seul »** : ouvrir l'onglet DJ suffit, plus besoin de lancer la musique. Le moteur démarre sans micro ni notification (`ShowEngine.start(djOnly = true)`, `Model.launchDjOnly`) ; un fil « dj-seul » le fait tourner à vide 40 fois par seconde.
 - **La lumière ne bouge pas à l'entrée** : la « lumière de base » de chaque lampe est sa lumière d'origine (`ShowEngine.baseOf` → `LightShow.setIdleBase`), marquée comme déjà envoyée ; rien ne part vers le pont avant la première touche. Après un effet, la lampe revient à cette base.

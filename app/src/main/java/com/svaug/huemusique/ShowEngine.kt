@@ -32,6 +32,12 @@ object ShowEngine {
 
     @Volatile private var analyzer: AudioAnalyzer? = null
     @Volatile private var show: LightShow? = null
+    /**
+     * Mode fluide seulement : un SECOND chef d'orchestre, en mode classique, pour les lampes de la pièce qui ne sont
+     * pas dans la zone de divertissement (lampes blanches, autres marques, lampes oubliées dans la zone…).
+     * Elles suivent la même musique et les mêmes touches, avec la réactivité du mode classique.
+     */
+    @Volatile private var show2: LightShow? = null
     @Volatile private var bridge: HueBridge? = null
     @Volatile private var saved: Map<String, JSONObject> = emptyMap()
     @Volatile private var stream: HueStream? = null
@@ -54,15 +60,15 @@ object ShowEngine {
 
     // ---- Réglages, modifiables en direct pendant le spectacle
     @Volatile var mode = Mode.PULSE
-        set(v) { field = v; show?.mode = v }
+        set(v) { field = v; show?.mode = v; show2?.mode = v }
     @Volatile var palette = Palettes.all[0]
-        set(v) { field = v; show?.palette = v }
+        set(v) { field = v; show?.palette = v; show2?.palette = v }
     @Volatile var sensitivity = 0.5f
         set(v) { field = v; analyzer?.sensitivity = v }
     @Volatile var minBri = 1
-        set(v) { field = v; show?.minBri = v }
+        set(v) { field = v; show?.minBri = v; show2?.minBri = v }
     @Volatile var maxBri = 254
-        set(v) { field = v; show?.maxBri = v }
+        set(v) { field = v; show?.maxBri = v; show2?.maxBri = v }
     @Volatile var restore = true
     /**
      * Vitesse de réaction : -1 = demi-tempo (un battement sur deux),
@@ -120,8 +126,23 @@ object ShowEngine {
                 if (area == null) onError?.invoke("Zone de divertissement introuvable : mode classique.")
             }
             // Photo de l'état actuel des lampes, pour les remettre comme avant à la fin
-            val snapIds = area?.lightIds ?: ids
-            saved = knownState ?: try { br.snapshot(snapIds) } catch (e: Exception) { emptyMap() }
+            // Mode fluide : les AUTRES lampes des pièces de la zone (celles que le flux ne pilote pas). On ne prend que
+            // des lampes à intensité réglable : une prise connectée ne doit pas se mettre à clignoter.
+            var extraIds: List<String> = emptyList()
+            if (area != null) {
+                val zone = area.lightIds.toSet()
+                extraIds = try {
+                    val dimmable = br.dimmableIds()
+                    br.rooms().filter { r -> r.lights.any { it in zone } }.flatMap { it.lights }.distinct()
+                        .filter { it !in zone && it in dimmable }
+                } catch (e: Exception) { emptyList() }
+            }
+            val snapIds = if (area != null) area.lightIds + extraIds else ids
+            saved = (knownState ?: emptyMap()).let { known ->
+                // Ce qu'on connaît déjà (aperçu de palette en cours) + une photo du reste
+                val missing = snapIds.filter { it !in known }
+                if (missing.isEmpty()) known else known + (try { br.snapshot(missing) } catch (e: Exception) { emptyMap() })
+            }
 
             // Démarrage du flux (mode fluide). En cas d'échec, on retombe sur le mode classique.
             var st: HueStream? = null
@@ -169,6 +190,15 @@ object ShowEngine {
             s.palette = palette
             s.minBri = minBri
             s.maxBri = maxBri
+            // Le second chef d'orchestre (voir show2) : seulement si le flux a bien démarré et qu'il reste des lampes
+            var s2: LightShow? = null
+            if (st != null && extraIds.isNotEmpty()) {
+                val gid2 = if (extraIds.size > 1) try { br.danceGroup(extraIds) } catch (e: Exception) { null } else null
+                s2 = LightShow(br, extraIds, null, whites, gid2).also {
+                    it.indexOffset = st.channels.size   // pour le solo et les beats : ces lampes viennent APRÈS celles de la zone
+                    it.mode = mode; it.palette = palette; it.minBri = minBri; it.maxBri = maxBri
+                }
+            }
             delayed.clear()
             if (djOnly) {
                 // ---- DJ seul : la « lumière de base » de chaque lampe est sa lumière d'origine (photographiée plus haut)
@@ -180,9 +210,16 @@ object ShowEngine {
                     for (k in 0..4) base[i * 5 + k] = b[k]
                 }
                 s.setIdleBase(base)
+                if (s2 != null) {
+                    val base2 = IntArray(extraIds.size * 5)
+                    for (i in extraIds.indices) { val b = baseOf(saved[extraIds[i]]); for (k in 0..4) base2[i * 5 + k] = b[k] }
+                    s2.setIdleBase(base2)
+                }
                 show = s
+                show2 = s2
                 analyzer = null
                 s.start()
+                s2?.start()
                 // Pas de micro : un petit fil envoie 40 « images vides » par seconde, juste pour que le moteur
                 // regarde les touches et fasse vivre les effets (fondus, strobo, retombée d'un beat…)
                 val empty = AudioFrame(0f, 0f, 0f, 0f, false)
@@ -201,8 +238,10 @@ object ShowEngine {
             )
             a.sensitivity = sensitivity
             show = s
+            show2 = s2
             analyzer = a
             s.start()
+            s2?.start()
             a.start()
         }
     }
@@ -297,6 +336,8 @@ object ShowEngine {
         }
         val frame = if (beat == f.beat) f else f.copy(beat = beat)
         s.onFrame(frame)
+        // Les lampes hors zone suivent la même musique (même image du son, même tempo)
+        show2?.let { it.beatMs = s.beatMs; it.onFrame(frame) }
         onFrame?.invoke(frame, s.screenColor, shownBpm)
     }
 
@@ -319,6 +360,7 @@ object ShowEngine {
             ticker?.interrupt(); ticker?.join(500); ticker = null
             analyzer?.stop(); analyzer = null
             show?.stop(); show = null
+            show2?.stop(); show2 = null
             // Fin du flux : on ferme le DTLS et on rend la zone au pont
             stream?.close(); stream = null
             fluid = false

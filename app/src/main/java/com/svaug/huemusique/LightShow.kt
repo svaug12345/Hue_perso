@@ -187,6 +187,13 @@ class LightShow(
         }
     }
 
+    /**
+     * Décalage de numérotation des lampes pour le solo et les beats : 0 pour le chef d'orchestre principal ;
+     * pour le second (lampes hors zone en mode fluide), le nombre de lampes du premier. Ainsi la touche « lampe 1 »
+     * ne désigne qu'une seule lampe, et les lampes hors zone prennent les numéros suivants.
+     */
+    var indexOffset = 0
+
     /** L'image figée (barre d'espace) : teinte, saturation, luminosité et extinction de chaque lampe à l'instant de l'appui. */
     private var frozen: IntArray? = null
     /** Durée d'un battement (ms), donnée par le tempo détecté ou tapé. */
@@ -488,7 +495,7 @@ class LightShow(
         for (i in 0 until n) {
             val t = targets[i]
             if (!t.white) continue
-            if (now - d.beatAt[i % 32] in 0 until BEAT_MS) continue   // un « beat » en cours sur cette lampe : on le laisse claquer
+            if (now - d.beatAt[(i + indexOffset) % 32] in 0 until BEAT_MS) continue   // un « beat » en cours sur cette lampe : on le laisse claquer
             // Une vague lente propre à chaque lampe (périodes ~7 s et ~11 s, décalées d'une lampe à l'autre)
             val drift = 0.5f + 0.5f * kotlin.math.sin(now / 1100.0 + i * 2.1).toFloat()
             val slow = 0.5f + 0.5f * kotlin.math.sin(now / 1750.0 + i * 1.3).toFloat()
@@ -608,7 +615,7 @@ class LightShow(
         // Beat : un coup sec sur une lampe. On part de 254, le maximum ABSOLU de la lampe : le réglage de luminosité
         // maximum de l'appli ne s'applique pas ici, c'est ce qui fait ressortir le coup au-dessus du reste.
         if (!d.black) for (i in 0 until n) {
-            val at = d.beatAt[i % 32]
+            val at = d.beatAt[(i + indexOffset) % 32]
             val a = now - at
             if (a !in 0 until BEAT_MS) continue
             val t = targets[i]
@@ -618,13 +625,13 @@ class LightShow(
             if (a < 50) t.sat = t.sat / 3                 // les 50 premières millisecondes : presque blanc, pour le « claquement »
             t.tt = 0
             // Nouvel appui : cette lampe passe en tête de file pour l'envoi
-            if (beatSeen[i % 32] != at) { beatSeen[i % 32] = at; t.urgent = true }
+            if (beatSeen[(i + indexOffset) % 32] != at) { beatSeen[(i + indexOffset) % 32] = at; t.urgent = true }
         }
         // Solo (clavier) : par-dessus tout le reste, les lampes jouées sont à fond et les autres passent au noir.
         // Au-delà de 31 lampes on reboucle (un entier n'a que 32 bits) : largement assez pour une maison.
         if (d.solo != 0) for (i in 0 until n) {
             val t = targets[i]
-            if ((d.solo shr (i % 31)) and 1 == 0) { t.off = true; t.bri = 1; t.tt = 0 }
+            if ((d.solo shr ((i + indexOffset) % 31)) and 1 == 0) { t.off = true; t.bri = 1; t.tt = 0 }
             else if (!d.black) { t.bri = 254; t.off = false; t.tt = 0 }   // bien visible : la lampe jouée s'allume plein pot
         }
         // Une commande DJ vient de changer : toutes les lampes passent en priorité.
