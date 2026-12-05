@@ -7,6 +7,17 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.7.0
+- **DJ au clavier d'ordinateur** (Bluetooth, ex. Logitech MX Keys S) : rien à régler, il suffit que le clavier soit appairé au téléphone et que l'onglet DJ soit ouvert. Bouton « Clavier » dans l'onglet DJ = aide-mémoire.
+  - pavé numérique : 7 Flash · 8 Strobo · 9 Noir · 4 Vague · 5 Arc-en-ciel · 6 Éclairs · 1 Cœur · 2 Sirène · 0 Flash · Entrée = tempo · + / − = luminosité · point = tout relâcher
+  - rangée A Z E R T Y U I O P : dix couleurs (deux touches = deux couleurs)
+  - rangée Q S D F G H J K L M : **solo**, jouer les lampes une par une (`Dj.solo`, un bit par lampe)
+  - chiffres 1 à 9 : ambiances fournies ; Espace = Flash ; ↑ ↓ luminosité ; ← → effet ; Échap = tout relâcher
+  - touches reconnues par leur position (scan code), donc indépendantes d'AZERTY/QWERTY : `DjKeyboard.kt`, branché dans `MainActivity.dispatchKeyEvent`
+- **Chercher une mise à jour** (Réglages → L'application) : interroge Google Play (bibliothèque `com.google.android.play:app-update`) et lance son écran d'installation ; ne marche que si l'appli vient de Google Play. `Updates.kt`.
+- Non testé sur téléphone, clavier ni pont : seulement compilé. Points à vérifier : lettres AZERTY, nombre de touches simultanées, réponse de Google Play en test fermé.
+- Pistes notées pour un contrôleur à pads sans fil (Bluetooth MIDI) : M-VAVE SMC-PAD, ou boîtier ESP32 + NeoTrellis ; pas codé.
+
 ## Nouveautés v3.6.0
 - **Écran « Matériel »** (Réglages → Les lampes → Matériel) : une fiche par ampoule et par accessoire, à déplier au toucher
   - génération estimée d'après le numéro de modèle (ex. LCT001 = 1re génération, LCA… = génération Bluetooth) ou, à défaut, d'après la gamme de couleurs (A, B, C)
@@ -169,6 +180,8 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `Sliders.kt` | les curseurs fins de l'appli (une ou deux poignées) |
 | `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
 | `ScreenDevices.kt` | écran « Matériel » : fiches techniques des ampoules et accessoires |
+| `DjKeyboard.kt` | DJ au clavier d'ordinateur : quelle touche fait quoi |
+| `Updates.kt` | recherche de mise à jour via Google Play |
 | `ScreenDj.kt` | onglet DJ : pad de couleurs (deux doigts), huit touches d'effets, secousse = flash |
 | `ScreenHome.kt` | onglet Maison : la liste des pièces, leur ordre |
 | `ScreenRoom.kt` | une pièce en grand : scènes, animations, lampes, options d'une lampe, roue des couleurs |

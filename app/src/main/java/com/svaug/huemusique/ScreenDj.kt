@@ -35,6 +35,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -78,7 +82,8 @@ fun DjScreen(model: Model, act: MainActivity) {
     val view = LocalView.current
     DisposableEffect(Unit) {
         view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false; Dj.reset() }
+        model.djVisible = true   // le clavier d'ordinateur pilote les lampes tant qu'on est ici
+        onDispose { view.keepScreenOn = false; model.djVisible = false; DjKeys.clear() }
     }
 
     if (!model.playing) {
@@ -115,6 +120,9 @@ fun DjScreen(model: Model, act: MainActivity) {
     // Secouer le téléphone déclenche un flash (réglage retenu)
     var shake by remember { mutableStateOf(model.prefs.getBoolean("djShake", true)) }
     ShakeToFlash(enabled = shake)
+    // Aide-mémoire des touches du clavier d'ordinateur
+    var showKeys by remember { mutableStateOf(false) }
+    if (showKeys) KeyboardHelp { showKeys = false }
 
     Column(Modifier.fillMaxSize()) {
         // En-tête : tempo à gauche, arrêt à droite
@@ -182,11 +190,12 @@ fun DjScreen(model: Model, act: MainActivity) {
             HoldKey("Cœur", latch, Modifier.weight(1f)) { Dj.heart = it }
             HoldKey("Sirène", latch, Modifier.weight(1f)) { Dj.siren = it }
         }
-        // Deux réglages de jeu : garder une touche enfoncée d'un simple toucher, et secouer le téléphone pour flasher
-        Row(
+        // Réglages de jeu : garder une touche enfoncée d'un simple toucher, secouer pour flasher, aide du clavier
+        FlowRow(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Chip("Clavier", false) { showKeys = true }
             Chip(if (latch) "Touches : restent enfoncées" else "Touches : à maintenir", latch) {
                 latch = !latch
                 // En quittant le mode « restent enfoncées », on relâche tout
@@ -328,4 +337,37 @@ private fun HoldKey(label: String, latch: Boolean, modifier: Modifier, set: (Boo
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = if (held) SV.OnTeal else SV.Ink, maxLines = 1)
     }
+}
+
+/**
+ * Aide-mémoire : ce que fait chaque touche d'un clavier d'ordinateur relié au téléphone (voir DjKeyboard.kt).
+ * Rien à régler dans l'appli : il suffit que le clavier soit appairé en Bluetooth et que l'onglet DJ soit ouvert.
+ */
+@Composable
+private fun KeyboardHelp(onClose: () -> Unit) {
+    val lines = listOf(
+        "Pavé numérique" to "7 Flash · 8 Strobo · 9 Noir\n4 Vague · 5 Arc-en-ciel · 6 Éclairs\n1 Cœur · 2 Sirène · 0 Flash\nEntrée : battre le tempo\n+ / − : luminosité · point : tout relâcher",
+        "A Z E R T Y U I O P" to "Dix couleurs, du rouge au rose. Deux touches à la fois = deux couleurs.",
+        "Q S D F G H J K L M" to "Jouer les lampes une par une (les autres passent au noir). Plusieurs touches = plusieurs lampes.",
+        "Chiffres 1 à 9" to "Ambiances : " + Ambiances.builtIn.take(9).joinToString(", ") { it.name },
+        "Autres" to "Espace : Flash · ↑ ↓ : luminosité\n← → : changer d'effet · Échap : tout relâcher",
+    )
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = SV.Raised,
+        title = { Text("Jouer au clavier", color = SV.Ink) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Appaire un clavier Bluetooth au téléphone, lance la musique et reste sur cet onglet : les touches pilotent les lampes, tant qu'elles sont enfoncées.",
+                    style = MaterialTheme.typography.bodyMedium, color = SV.Muted,
+                )
+                for ((title, what) in lines) Column {
+                    Text(title, style = MaterialTheme.typography.labelMedium, color = SV.Teal)
+                    Text(what, style = MaterialTheme.typography.bodyMedium, color = SV.Ink)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Fermer", color = SV.Teal) } },
+    )
 }

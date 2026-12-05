@@ -54,6 +54,8 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(model: Model) {
     var askKey by remember { mutableStateOf(false) }
+    // L'activité (la fenêtre de l'appli) : Google Play en a besoin pour afficher son écran de mise à jour
+    val activity = LocalContext.current as? android.app.Activity
 
     Column(Modifier.fillMaxSize().background(SV.Bg).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -128,6 +130,15 @@ fun SettingsScreen(model: Model) {
                     if (model.hasKey) "Clé API Claude enregistrée" else "Ajouter une clé API Claude pour décrire une ambiance en une phrase",
                     Ic.Sparkle,
                 ) { askKey = true }
+            }
+
+            // ---------------------------------------------------------- l'application
+            Card("L'application") {
+                Link("Chercher une mise à jour", model.updateState ?: "Version ${BuildConfig.VERSION_NAME} installée. Google Play propose l'installation s'il y en a une plus récente.", Ic.Phone) {
+                    if (activity != null) Updates.check(activity, model)
+                }
+                Divider()
+                Link("Fiche Google Play", "Ouvrir la page de l'appli dans Google Play", Ic.Play) { if (activity != null) Updates.openStore(activity) }
             }
 
             Text(

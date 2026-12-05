@@ -1,0 +1,127 @@
+package com.svaug.huemusique
+
+import android.view.KeyEvent
+
+/**
+ * Le mode DJ joué sur un CLAVIER d'ordinateur (Bluetooth ou avec récepteur USB), par exemple un Logitech MX Keys.
+ *
+ * Android envoie pour chaque touche un évènement « enfoncée » puis « relâchée » : c'est exactement ce qu'il faut
+ * pour des effets à maintenir. MainActivity.dispatchKeyEvent nous passe ces évènements quand l'onglet DJ est affiché.
+ *
+ * On reconnaît les touches par leur POSITION sur le clavier (le « scan code »), pas par la lettre gravée dessus :
+ * la rangée du haut marche donc pareil en AZERTY et en QWERTY, quel que soit le réglage de langue d'Android.
+ *
+ * Disposition :
+ *  - pavé numérique  : 7 Flash · 8 Strobo · 9 Noir · 4 Vague · 5 Arc-en-ciel · 6 Éclairs · 1 Cœur · 2 Sirène
+ *                      0 Flash · Entrée = battre le tempo · + / − = luminosité · point = tout relâcher
+ *  - rangée A Z E R T Y U I O P : dix couleurs (deux touches à la fois = deux couleurs, une lampe sur deux)
+ *  - rangée Q S D F G H J K L M : jouer les lampes une par une (solo), plusieurs touches = plusieurs lampes
+ *  - chiffres du haut 1 à 9     : les ambiances (Fête, Club, Disco…)
+ *  - Espace = Flash · ↑ ↓ = luminosité · ← → = effet précédent / suivant · Échap = tout relâcher
+ */
+object DjKeys {
+    // ---- positions des touches (scan codes Linux, les mêmes sur tous les claviers)
+    private val COLOR_ROW = intArrayOf(16, 17, 18, 19, 20, 21, 22, 23, 24, 25)   // A Z E R T Y U I O P (AZERTY)
+    private val SOLO_ROW = intArrayOf(30, 31, 32, 33, 34, 35, 36, 37, 38, 39)    // Q S D F G H J K L M
+    private val DIGIT_ROW = intArrayOf(2, 3, 4, 5, 6, 7, 8, 9, 10)               // 1 à 9 au-dessus des lettres
+    /** Teintes des dix touches de couleur, en degrés : du rouge au rose en passant par tout l'arc-en-ciel. */
+    private val HUES = floatArrayOf(0f, 28f, 55f, 110f, 165f, 195f, 235f, 270f, 300f, 335f)
+
+    /** Touches de couleur actuellement enfoncées, dans l'ordre où on les a enfoncées (positions 0..9). */
+    private val colors = ArrayList<Int>()
+
+    /**
+     * Certains claviers ne donnent pas de scan code (0). On retombe alors sur le code Android de la touche,
+     * converti en scan code. Pour les lettres, Android raisonne en disposition américaine tant qu'on ne lui a pas
+     * indiqué de langue : Q W E R T Y… = la rangée du haut, A S D F… = la rangée du milieu.
+     */
+    private fun scanOf(e: KeyEvent): Int {
+        if (e.scanCode != 0) return e.scanCode
+        return when (e.keyCode) {
+            KeyEvent.KEYCODE_Q -> 16; KeyEvent.KEYCODE_W -> 17; KeyEvent.KEYCODE_E -> 18; KeyEvent.KEYCODE_R -> 19
+            KeyEvent.KEYCODE_T -> 20; KeyEvent.KEYCODE_Y -> 21; KeyEvent.KEYCODE_U -> 22; KeyEvent.KEYCODE_I -> 23
+            KeyEvent.KEYCODE_O -> 24; KeyEvent.KEYCODE_P -> 25
+            KeyEvent.KEYCODE_A -> 30; KeyEvent.KEYCODE_S -> 31; KeyEvent.KEYCODE_D -> 32; KeyEvent.KEYCODE_F -> 33
+            KeyEvent.KEYCODE_G -> 34; KeyEvent.KEYCODE_H -> 35; KeyEvent.KEYCODE_J -> 36; KeyEvent.KEYCODE_K -> 37
+            KeyEvent.KEYCODE_L -> 38; KeyEvent.KEYCODE_SEMICOLON -> 39
+            in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> e.keyCode - KeyEvent.KEYCODE_1 + 2
+            KeyEvent.KEYCODE_NUMPAD_7 -> 71; KeyEvent.KEYCODE_NUMPAD_8 -> 72; KeyEvent.KEYCODE_NUMPAD_9 -> 73
+            KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> 74
+            KeyEvent.KEYCODE_NUMPAD_4 -> 75; KeyEvent.KEYCODE_NUMPAD_5 -> 76; KeyEvent.KEYCODE_NUMPAD_6 -> 77
+            KeyEvent.KEYCODE_NUMPAD_ADD -> 78
+            KeyEvent.KEYCODE_NUMPAD_1 -> 79; KeyEvent.KEYCODE_NUMPAD_2 -> 80; KeyEvent.KEYCODE_NUMPAD_3 -> 81
+            KeyEvent.KEYCODE_NUMPAD_0 -> 82; KeyEvent.KEYCODE_NUMPAD_DOT -> 83; KeyEvent.KEYCODE_NUMPAD_ENTER -> 96
+            KeyEvent.KEYCODE_SPACE -> 57; KeyEvent.KEYCODE_ESCAPE -> 1
+            KeyEvent.KEYCODE_DPAD_UP -> 103; KeyEvent.KEYCODE_DPAD_LEFT -> 105
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 106; KeyEvent.KEYCODE_DPAD_DOWN -> 108
+            else -> 0
+        }
+    }
+
+    /** Tout relâcher (en quittant l'onglet DJ, ou avec Échap / le point du pavé numérique). */
+    fun clear() {
+        colors.clear()
+        Dj.reset()
+    }
+
+    /** Reporte les touches de couleur enfoncées dans les commandes DJ : la 1re donne la couleur, la 2e la seconde couleur. */
+    private fun pushColors() {
+        if (colors.isEmpty()) { Dj.touching = false; Dj.touching2 = false; return }
+        Dj.hue = HUES[colors[0]]; Dj.level = 1f; Dj.touching = true
+        if (colors.size >= 2) { Dj.hue2 = HUES[colors[1]]; Dj.level2 = 1f; Dj.touching2 = true } else Dj.touching2 = false
+    }
+
+    /**
+     * Traite un évènement clavier. Renvoie true si la touche fait partie du mode DJ (elle est alors « consommée »),
+     * false sinon (Android la traite normalement : retour, volume…).
+     */
+    fun handle(model: Model, e: KeyEvent): Boolean {
+        // On ne s'occupe que des vrais claviers, pas du clavier à l'écran ni des boutons du téléphone
+        if (e.device?.isVirtual != false) return false
+        val down = when (e.action) { KeyEvent.ACTION_DOWN -> true; KeyEvent.ACTION_UP -> false; else -> return false }
+        val sc = scanOf(e)
+        // Une touche tenue se « répète » toute seule : on ignore ces répétitions (mais on les consomme)
+        val first = down && e.repeatCount == 0
+
+        // ---- touches à maintenir : actives tant que la touche est enfoncée
+        when (sc) {
+            71, 82, 57 -> { Dj.flash = down; return true }      // pavé 7, pavé 0, Espace
+            72 -> { Dj.strobe = down; return true }             // pavé 8
+            73 -> { Dj.black = down; return true }              // pavé 9
+            75 -> { Dj.wave = down; return true }               // pavé 4
+            76 -> { Dj.rainbow = down; return true }            // pavé 5
+            77 -> { Dj.storm = down; return true }              // pavé 6
+            79 -> { Dj.heart = down; return true }              // pavé 1
+            80 -> { Dj.siren = down; return true }              // pavé 2
+        }
+        val c = COLOR_ROW.indexOf(sc)
+        if (c >= 0) {
+            if (down) { if (c !in colors) colors.add(c) } else colors.remove(c as Any)
+            pushColors()
+            return true
+        }
+        val l = SOLO_ROW.indexOf(sc)
+        if (l >= 0) {
+            // Un bit par lampe : on l'allume à l'appui, on l'éteint au relâchement
+            Dj.solo = if (down) Dj.solo or (1 shl l) else Dj.solo and (1 shl l).inv()
+            return true
+        }
+
+        // ---- touches « un coup » : elles agissent une fois, à l'appui
+        val a = DIGIT_ROW.indexOf(sc)
+        when {
+            a >= 0 -> { if (first) Ambiances.builtIn.getOrNull(a)?.let { model.applyAmbiance(it) } }
+            sc == 96 -> { if (first) model.tap() }                                                     // Entrée du pavé : tempo
+            sc == 78 || sc == 103 -> { if (first) model.setBrightness(model.lo, model.hi + 10, save = true) }   // + ou ↑
+            sc == 74 || sc == 108 -> { if (first) model.setBrightness(model.lo, (model.hi - 10).coerceAtLeast(model.lo + 10), save = true) }  // − ou ↓
+            sc == 105 || sc == 106 -> if (first) {                                                     // ← → : effet précédent / suivant
+                val all = Mode.values()
+                val i = (all.indexOf(model.mode) + (if (sc == 106) 1 else -1) + all.size) % all.size
+                model.chooseAuto(false); model.chooseMode(all[i])
+            }
+            sc == 83 || sc == 1 -> { if (first) clear() }                                              // point du pavé, Échap
+            else -> return false
+        }
+        return true
+    }
+}

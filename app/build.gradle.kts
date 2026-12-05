@@ -13,8 +13,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 36
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 19
-        versionName = "3.6.0"
+        versionCode = 20
+        versionName = "3.7.0"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour
@@ -41,6 +41,8 @@ android {
     }
 
     // Les avertissements de "lint" ne doivent pas bloquer la compilation sur GitHub
+    // Mises à jour depuis l'appli : la bibliothèque officielle de Google Play (« in-app updates »)
+    implementation("com.google.android.play:app-update:2.1.0")
     // Bouncy Castle contient des fichiers en double pour Java 9+, inutiles sur Android
     packaging {
         resources {

@@ -76,6 +76,15 @@ class MainActivity : ComponentActivity() {
         if (r.resultCode == RESULT_OK && !text.isNullOrBlank()) model.runAi(text)
     }
 
+    /**
+     * Toutes les touches d'un clavier passent par ici avant d'atteindre l'écran.
+     * Quand l'onglet DJ est affiché, on les confie à DjKeys ; s'il ne reconnaît pas la touche, Android la traite comme d'habitude.
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (::model.isInitialized && model.djVisible && DjKeys.handle(model, event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // L'appli dessine jusque sous l'heure et sous les boutons ◀ ● ■ (obligatoire depuis Android 15) ;
         // chaque écran se décale lui-même pour que rien d'important ne soit caché.

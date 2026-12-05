@@ -93,12 +93,17 @@ object Dj {
     @Volatile var heart = false      // touche Cœur : double pulsation rouge, comme un battement de cœur
     @Volatile var siren = false      // touche Sirène : rouge / bleu qui s'échangent
     @Volatile var lockHue = -1f      // couleur verrouillée par une pastille (-1 = aucune)
+    /**
+     * Lampes jouées « en solo » au clavier : un bit par lampe (bit 0 = 1re lampe, bit 1 = 2e…).
+     * 0 = pas de solo. Sinon, seules les lampes dont le bit est à 1 restent allumées, les autres passent au noir.
+     */
+    @Volatile var solo = 0
     /** Le téléphone vient d'être secoué : flash blanc jusqu'à cet instant (ms). */
     @Volatile var shakeUntil = 0L
 
     fun reset() {
         touching = false; touching2 = false; flash = false; strobe = false; black = false; wave = false
-        rainbow = false; storm = false; heart = false; siren = false; lockHue = -1f; shakeUntil = 0L
+        rainbow = false; storm = false; heart = false; siren = false; lockHue = -1f; shakeUntil = 0L; solo = 0
     }
 }
 
@@ -372,7 +377,7 @@ class LightShow(
      */
     private fun whiteLamps(n: Int, now: Long) {
         val d = Dj
-        if (d.black || d.flash || d.strobe || d.storm || now < d.shakeUntil) return
+        if (d.black || d.flash || d.strobe || d.storm || d.solo != 0 || now < d.shakeUntil) return
         for (i in 0 until n) {
             val t = targets[i]
             if (!t.white) continue
@@ -463,8 +468,13 @@ class LightShow(
                 }
             }
         }
+        // Solo (clavier) : par-dessus tout le reste, on éteint les lampes qui ne sont pas jouées.
+        // Au-delà de 31 lampes on reboucle (un entier n'a que 32 bits) : largement assez pour une maison.
+        if (d.solo != 0) for (i in 0 until n) {
+            if ((d.solo shr (i % 31)) and 1 == 0) { val t = targets[i]; t.off = fast; t.bri = 1; t.tt = 0 }
+        }
         // Une commande DJ vient de changer : toutes les lampes passent en priorité
-        val sig = (if (d.black) 1 else 0) + (if (d.flash || now < d.shakeUntil) 2 else 0) + (if (d.strobe) 4 else 0) +
+        val sig = d.solo * 2048 + (if (d.black) 1 else 0) + (if (d.flash || now < d.shakeUntil) 2 else 0) + (if (d.strobe) 4 else 0) +
             (if (d.touching) 8 else 0) + (if (d.wave) 16 else 0) + (if (d.lockHue >= 0f) 32 else 0) +
             (if (d.rainbow) 64 else 0) + (if (d.storm) 128 else 0) + (if (d.heart) 256 else 0) + (if (d.siren) 512 else 0) +
             (if (d.touching2) 1024 else 0)

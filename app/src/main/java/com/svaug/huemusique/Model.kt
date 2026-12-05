@@ -215,6 +215,10 @@ class Model private constructor(private val app: Context) {
     var message by mutableStateOf<Msg?>(null); private set
     // Feuilles et pages ouvertes
     var showLamps by mutableStateOf(false)
+    /** L'onglet DJ est à l'écran : le clavier d'ordinateur pilote alors les lampes (voir DjKeyboard.kt). */
+    @Volatile var djVisible = false
+    /** Résultat de la dernière recherche de mise à jour (null = pas encore cherché) ; affiché dans les réglages. */
+    var updateState by mutableStateOf<String?>(null)
     /** Écran « Matériel » (fiches techniques des ampoules et accessoires) ouvert ; devices = null tant qu'on charge. */
     var showDevices by mutableStateOf(false)
     var devices by mutableStateOf<List<DeviceInfo>?>(null); private set
