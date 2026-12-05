@@ -131,6 +131,17 @@ object Dj {
     /** Le téléphone vient d'être secoué : flash blanc jusqu'à cet instant (ms). */
     @Volatile var shakeUntil = 0L
 
+    /**
+     * Le moteur vient de démarrer alors qu'une touche « à un coup » (flash de couleur, impact, beat) a été jouée
+     * juste avant : on remet son horloge à maintenant, sinon l'effet serait déjà terminé avant d'avoir commencé.
+     */
+    fun restamp() {
+        val now = System.currentTimeMillis()
+        if (hitUntil > now - 3000) hitUntil = now + 180
+        if (impactAt > now - 3000) impactAt = now
+        for (i in beatAt.indices) if (beatAt[i] > now - 3000) beatAt[i] = now
+    }
+
     fun reset() {
         touching = false; touching2 = false; flash = false; strobe = false; black = false; wave = false
         rainbow = false; storm = false; heart = false; siren = false; lockHue = -1f; shakeUntil = 0L; solo = 0

@@ -223,6 +223,7 @@ object ShowEngine {
                 // Pas de micro : un petit fil envoie 40 « images vides » par seconde, juste pour que le moteur
                 // regarde les touches et fasse vivre les effets (fondus, strobo, retombée d'un beat…)
                 val empty = AudioFrame(0f, 0f, 0f, 0f, false)
+                Dj.restamp()   // la touche qui a réveillé le moteur doit produire son effet maintenant
                 ticker = Thread({
                     try { while (playing && silent) { handleFrame(empty, s); Thread.sleep(25) } } catch (e: InterruptedException) { }
                 }, "dj-seul").apply { start() }

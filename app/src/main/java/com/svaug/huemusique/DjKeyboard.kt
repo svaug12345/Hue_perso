@@ -166,10 +166,19 @@ object DjKeys {
         press(model ?: return, sc, down, down, name)
     }
 
+    /**
+     * Réveil du moteur : appelé au premier geste (touche du clavier, touche à l'écran, doigt sur le pad).
+     * Tant que personne ne joue, RIEN ne tourne et rien n'est envoyé au pont : la lumière ne peut pas bouger.
+     * L'onglet DJ branche ici le lancement de la séance « DJ seul ».
+     */
+    var onWake: (() -> Unit)? = null
+    fun wake() { onWake?.invoke() }
+
     /** Le cœur : applique l'effet de la touche à la position sc (venue du clavier ou de l'écran). */
     private fun press(model: Model, sc: Int, down: Boolean, first: Boolean, name: String): Boolean {
         // ---- pour l'affichage : quelle touche, et ce qu'elle fait (même si elle ne fait rien : ça aide à comprendre)
         if (down) pressed[sc] = true else pressed.remove(sc)
+        if (first && effectOf(sc) != null) wake()   // une touche utile réveille le moteur s'il dort
         if (first) last = effectOf(sc)?.let { "$name → $it" } ?: "$name : pas d'effet (position $sc)"
 
         // ---- touches à maintenir : actives tant que la touche est enfoncée

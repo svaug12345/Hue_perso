@@ -92,15 +92,17 @@ fun DjScreen(model: Model, act: MainActivity) {
         model.djVisible = true   // le clavier d'ordinateur pilote les lampes tant qu'on est ici
         DjKeys.model = model
         onDispose {
-            view.keepScreenOn = false; model.djVisible = false; DjKeys.clear(); DjKeys.chooseFreeze(false); DjKeys.onSync = null
+            view.keepScreenOn = false; model.djVisible = false; DjKeys.clear(); DjKeys.chooseFreeze(false); DjKeys.onSync = null; DjKeys.onWake = null
             // On quitte le DJ : une séance « DJ seul » s'arrête et rend la lumière d'origine (la musique, elle, continue)
             if (ShowEngine.silent) model.stop(act)
         }
     }
-    // Rien ne tourne ? On ouvre tout seul une séance « DJ seul » : la lumière ne bouge pas, les touches sont prêtes.
-    // (Se relance aussi quand on coupe la synchro musique : la musique s'arrête, le DJ seul reprend.)
-    LaunchedEffect(model.playing, model.canDance()) {
-        if (!model.playing && model.canDance()) { kotlinx.coroutines.delay(150); model.launchDjOnly(act) }
+    // En arrivant ici, on ne lance RIEN : aucun ordre vers le pont, aucun flux. La lumière ne peut donc pas bouger.
+    // La séance « DJ seul » ne démarre qu'au premier geste (touche, pad). En mode fluide c'est indispensable :
+    // dès que le flux démarre, il prend la main sur les lampes de la zone et leur teinte change légèrement.
+    DisposableEffect(Unit) {
+        DjKeys.onWake = { if (!model.playing && model.canDance()) model.launchDjOnly(act) }
+        onDispose { }
     }
     // Basculer la synchro musique : avec → on arrête la musique (la lumière d'origine revient, le DJ seul reprend) ;
     // sans → on lance la musique-lumière, les touches s'ajoutent alors à la musique.
@@ -108,9 +110,11 @@ fun DjScreen(model: Model, act: MainActivity) {
         DjKeys.onSync = { if (model.djOnly || !model.playing) act.tryStart() else model.stop(act, restoreLight = true) }
         onDispose { }
     }
-    LaunchedEffect(model.djOnly) { DjKeys.showManual(model.djOnly) }
+    // « Sans la musique » = tout sauf une musique-lumière en cours (moteur endormi, ou séance DJ seul)
+    val musicOn = model.playing && !model.djOnly
+    LaunchedEffect(musicOn) { DjKeys.showManual(!musicOn) }
 
-    if (!model.playing) {
+    if (!model.canDance()) {
         // Rien ne tourne : on explique, et on propose de lancer d'ici
         Column(
             Modifier.fillMaxSize().padding(32.dp),
@@ -118,12 +122,11 @@ fun DjScreen(model: Model, act: MainActivity) {
         ) {
             Icon(Ic.Eq, null, Modifier.size(56.dp), tint = SV.Teal)
             Text(
-                if (model.canDance()) "Préparation du mode DJ…" else "Joue de la lumière avec tes doigts", style = MaterialTheme.typography.titleLarge,
+                "Joue de la lumière avec tes doigts", style = MaterialTheme.typography.titleLarge,
                 color = SV.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp),
             )
             Text(
-                if (model.canDance()) "Tes lampes gardent leur lumière. Elles ne réagiront qu'à tes touches."
-                else "Couleur au doigt, flash, stroboscope, noir, vague… Choisis d'abord le pont et les lampes qui dansent.",
+                "Couleur au doigt, flash, stroboscope, noir, vague… Choisis d'abord le pont et les lampes qui dansent.",
                 style = MaterialTheme.typography.bodyMedium, color = SV.Muted, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp, bottom = 28.dp),
             )
@@ -182,10 +185,17 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (model.djOnly) "DJ seul" else if (model.bpm > 0) "${model.bpm} BPM" else "… BPM",
+                    when {
+                        !model.playing -> "DJ prêt"
+                        model.djOnly -> "DJ seul"
+                        model.bpm > 0 -> "${model.bpm} BPM"
+                        else -> "… BPM"
+                    },
                     style = MaterialTheme.typography.headlineSmall, color = SV.Ink,
                 )
-                if (model.fluid) {
+                if (!model.playing) {
+                    Text("La lumière ne bouge pas tant que tu ne joues pas.", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
+                } else if (model.fluid) {
                     Text("Mode fluide", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
                 } else {
                     // En classique le pont n'accepte que quelques ordres par seconde : on le dit, et on mène au réglage
@@ -198,7 +208,7 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
             }
             // La synchro musique se règle ici : allumée, les lampes dansent sur la musique et les touches s'ajoutent ;
             // éteinte, la lumière d'origine revient et seules les touches agissent.
-            Chip(if (model.djOnly) "Synchro musique : non" else "Synchro musique : oui", !model.djOnly) { DjKeys.chooseManual(true) }
+            Chip(if (DjKeys.manual) "Synchro musique : non" else "Synchro musique : oui", !DjKeys.manual) { DjKeys.chooseManual(true) }
         }
 
         // Dès qu'une touche du clavier arrive, on rappelle ici ce qu'elle fait (toucher = ouvrir la vue clavier)
@@ -333,6 +343,7 @@ private fun ColorPad(modifier: Modifier) {
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    DjKeys.wake()   // premier geste : le moteur se réveille s'il dormait
                     // Position d'un doigt → (couleur 0..360°, luminosité : haut = fort, position bornée au pad)
                     fun read(pos: Offset): Triple<Float, Float, Offset> {
                         val x = pos.x.coerceIn(0f, size.width.toFloat())
@@ -392,6 +403,7 @@ private fun HoldKey(label: String, latch: Boolean, modifier: Modifier, set: (Boo
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown()
+                    DjKeys.wake()
                     if (locked) {
                         held = !held; set(held)
                         waitForUpOrCancellation()
