@@ -340,8 +340,8 @@ class Model private constructor(private val app: Context) {
     private val forgetTaps = Runnable { pendingTaps = 0 }
 
     /** Une tape sur la scène. À la 3e tape en rythme, c'est ce tempo qui commande les lampes. */
-    fun tap() {
-        val n = tempo.tap()
+    fun tap(at: Long = System.currentTimeMillis()) {
+        val n = tempo.tap(at)
         ui.removeCallbacks(forgetTaps)
         if (tempo.periodMs > 0) {
             tapped = true
@@ -440,17 +440,34 @@ class Model private constructor(private val app: Context) {
 
     private fun sortedIds() = lampIds.sortedBy { it.toIntOrNull() ?: 0 }
 
+    /** Les lampes de la zone du mode fluide, retenues après la première lecture (zone → ses lampes). */
+    @Volatile private var areaLights: Pair<String, List<String>>? = null
+
     /**
-     * Hors spectacle, choisir des couleurs allume les lampes choisies avec ces couleurs
+     * Les lampes qui dansent, quel que soit le mode : en mode fluide ce sont celles de la zone de
+     * divertissement (il faut les demander au pont), sinon celles cochées dans « Qui danse ? ».
+     * ⚠️ Fait un appel réseau : à n'appeler que depuis le fil `io`.
+     */
+    private fun danceIds(br: HueBridge): List<String> {
+        val zone = areaId
+        if (!streamReady() || zone == null) return sortedIds()
+        areaLights?.let { if (it.first == zone) return it.second }
+        val ids = try { br.entertainmentAreas().firstOrNull { it.id == zone }?.lightIds } catch (e: Exception) { null }
+        if (ids != null) areaLights = zone to ids
+        return ids ?: emptyList()
+    }
+
+    /**
+     * Hors spectacle, choisir des couleurs allume les lampes qui dansent avec ces couleurs
      * (une par lampe) pendant 3 s, puis elles reviennent comme avant.
      */
     private fun previewPalette(p: Palette) {
         if (ShowEngine.playing) return
         val br = bridge ?: return
-        val ids = sortedIds()
-        if (ids.isEmpty()) return
         previewUntil = System.currentTimeMillis() + 3000
         io.execute {
+            val ids = danceIds(br)
+            if (ids.isEmpty() || ShowEngine.playing) return@execute
             // On ne photographie l'état d'origine qu'au premier aperçu (pas l'aperçu précédent !)
             if (previewSaved == null) previewSaved = try { br.snapshot(ids) } catch (e: Exception) { emptyMap() }
             ids.forEachIndexed { i, id ->
@@ -508,11 +525,13 @@ class Model private constructor(private val app: Context) {
             return
         }
         val br = bridge ?: return
-        val ids = lampIds.toList()
-        if (ids.isEmpty()) return say("Choisis d'abord des lampes.")
+        if (lampIds.isEmpty() && !streamReady()) return say("Choisis d'abord des lampes.")
         previewSaved = null   // pas de retour en arrière d'un aperçu de palette
-        io.execute { for (id in ids) try { br.cream(id) } catch (e: Exception) { } }
-        say("Lumière crème tamisée.")
+        io.execute {
+            val ids = danceIds(br)
+            for (id in ids) try { br.cream(id) } catch (e: Exception) { }
+            ui.post { say(if (ids.isEmpty()) "Impossible de joindre les lampes." else "Lumière crème tamisée.") }
+        }
     }
 
     // ------------------------------------------------------------------ pont Hue

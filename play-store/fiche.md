@@ -33,6 +33,9 @@ Hue Musique fait danser tes ampoules Philips Hue au rythme de la musique : soir�
 ▶ Mode DJ
 • Pad de couleurs au doigt, boutons Flash, Strobo, Noir et Vague, changement d'effet en un geste
 
+▶ Programmation
+• Réveil en douceur, allumer ou éteindre à heure fixe, jours au choix — enregistré dans le pont, fonctionne téléphone éteint
+
 ▶ Et aussi
 • Lampes rangées par pièce, onglet Maison pour régler chaque pièce à la main
 • Continue écran éteint (notification avec Effet suivant / Arrêter / Crème)

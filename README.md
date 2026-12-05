@@ -7,9 +7,20 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.1.0
+- **Nouvel onglet Programmation** : des automatismes à heure fixe — **réveil en douceur** (la lumière monte pendant 10, 20 ou 30 min et elle est complète à l'heure choisie), **allumer**, **éteindre** (d'un coup ou en baissant). Jours au choix, pièce au choix, teinte et luminosité. Bouton **Essayer** : joue l'automatisme en 8 secondes
+  - Les automatismes sont enregistrés **dans le pont Hue** (ses « schedules ») : c'est lui qui les déclenche, même téléphone éteint. Rien n'est stocké sur le téléphone : on les retrouve après réinstallation et sur le téléphone des autres. Ils n'apparaissent pas dans l'appli Philips Hue
+  - Le pont doit connaître son fuseau horaire (c'est le cas dès qu'il a été installé avec l'appli Philips Hue)
+- **Maison repensée** : une pièce = une carte (pastille dorée et liseré quand elle est allumée, nom, interrupteur, variateur) ; ses lampes sont dans un encart sombre à l'intérieur, qu'on déplie en touchant la pièce. Nouveau variateur (barre qui se remplit, pourcentage à droite), teintes sans défilement, lampes injoignables sans commandes inutiles, l'interrupteur de la pièce suit ses lampes
+- **Musique sans défilement de côté** : ambiances, effets et couleurs en grilles sur une page qui défile de haut en bas ; la **luminosité** revient sur cette page ; Lancer / Crème restent fixes en bas
+- DJ : pastilles et effets sans défilement de côté
+- **Crème** et l'aperçu des couleurs fonctionnent aussi avec une zone du mode fluide
+- Tempo tapé : faire défiler la page en partant de la scène ne compte plus comme une tape
+- Réglages : les puces non choisies sont de nouveau visibles sur les cartes
+
 ## Nouveautés v3.0.0 — l'appli repensée
 Même moteur (écoute, effets, mode fluide, arrière-plan), interface entièrement refaite :
-- **Trois onglets** : **Musique** (la soirée), **DJ** (jouer de la lumière au doigt), **Maison** (les lumières à la main, pièce par pièce)
+- **Onglets** : **Musique** (la soirée), **DJ** (jouer de la lumière au doigt), **Maison** (les lumières à la main, pièce par pièce)
 - **La scène** : un halo par lampe, aux couleurs que les lampes affichent vraiment. À l'arrêt, elle montre les couleurs choisies. Pendant le spectacle, **on tape dessus en rythme** pour caler le tempo (−1 / +1 / retour à l'auto)
 - **Ambiances** : une carte = un effet + des couleurs + une luminosité, en un geste (Fête, Club, Disco, Néon, Tropical, Dîner, Détente, Coin du feu, Noël). « Garder celle-ci » enregistre les réglages du moment comme une ambiance à soi (appui long pour la supprimer)
 - **Effet** et **Couleurs** en rangées à faire défiler ; « Enchaîner » fait tourner les effets tout seul
@@ -100,6 +111,8 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
 | `ScreenDj.kt` | onglet DJ : pad de couleurs, touches à maintenir |
 | `ScreenHome.kt` | onglet Maison : les lumières à la main, par pièce |
+| `ScreenAuto.kt` | onglet Programmation : liste et éditeur des automatismes |
+| `Automations.kt` | traduction d'un automatisme en programmes horaires du pont |
 | `ScreenSettings.kt` | les réglages |
 | `Sheets.kt` | les feuilles « Qui danse ? » et « ✨ Décrire » |
 | `Onboarding.kt` | l'accueil : connexion du pont |

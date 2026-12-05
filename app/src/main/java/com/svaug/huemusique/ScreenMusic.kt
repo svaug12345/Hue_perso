@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -166,11 +167,15 @@ private fun Stage(model: Model, modifier: Modifier) {
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.verticalGradient(listOf(Color(0xFF14262A), Color(0xFF0A1315))))
             .pointerInput(playing) {
-                // On réagit dès que le doigt se pose (pas quand il se relève) : c'est plus juste pour taper en rythme
                 awaitEachGesture {
                     awaitFirstDown()
-                    if (playing) {
-                        model.tap()
+                    // On retient l'instant où le doigt s'est POSÉ : c'est lui qui est en rythme
+                    val t0 = System.currentTimeMillis()
+                    // …mais on ne compte la tape qu'au relâchement : si le doigt est parti faire défiler
+                    // la page, le geste est "annulé" (null) et ce n'était pas une tape
+                    val up = waitForUpOrCancellation()
+                    if (up != null && playing) {
+                        model.tap(t0)
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }
