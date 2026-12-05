@@ -7,6 +7,16 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.5.0
+- **Renommer une scène** : dans une pièce, « Organiser » puis toucher le nom (le nom change aussi dans l'appli Philips Hue)
+- **DJ plus joueur** :
+  - **deux doigts** sur le pad = deux couleurs en même temps (une lampe sur deux suit chaque doigt)
+  - **huit touches** : Flash, Strobo, Noir, Vague + **Arc-en-ciel** (teintes qui tournent), **Éclairs** (noir avec éclairs blancs), **Cœur** (double pulsation rouge calée sur le tempo), **Sirène** (rouge/bleu)
+  - réglage « Touches : restent enfoncées » (un toucher enfonce, un autre relâche)
+  - **secouer le téléphone = flash** (accéléromètre, désactivable ; écouté seulement sur l'onglet DJ)
+- **Lampes blanches dans la danse** : les lampes qui ne font que du blanc participent, très tamisées (≈ 30 % max), en respirant avec le volume, chacune à son rythme, avec un blanc qui glisse du neutre au chaud (`LightShow.whiteLamps`). Mode classique uniquement (une zone de divertissement ne contient que des lampes couleur).
+- Non testé sur téléphone ni sur le pont : seulement compilé.
+
 ## Nouveautés v3.4.1
 - **Animations qui bougent vraiment** : après avoir lancé l'animation sur le pont, l'appli **vérifie** que le pont anime les lampes (état `dynamics.status` de chaque lampe). Si ce n'est pas le cas, **le téléphone prend le relais** et envoie lui-même les couleurs en fondu continu — tant que l'appli reste ouverte ; la ligne « En cours » l'indique (« par le téléphone »). Un message dit lequel des deux anime
 - **Vitesse des animations** : un curseur (comme la luminosité), appliqué en direct à l'animation en cours
@@ -150,7 +160,7 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `Theme.kt` | la charte SV (couleurs, textes, formes) et les icônes |
 | `Sliders.kt` | les curseurs fins de l'appli (une ou deux poignées) |
 | `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
-| `ScreenDj.kt` | onglet DJ : pad de couleurs, touches à maintenir |
+| `ScreenDj.kt` | onglet DJ : pad de couleurs (deux doigts), huit touches d'effets, secousse = flash |
 | `ScreenHome.kt` | onglet Maison : la liste des pièces, leur ordre |
 | `ScreenRoom.kt` | une pièce en grand : scènes, animations, lampes, options d'une lampe, roue des couleurs |
 | `RoomParts.kt` | briques partagées : tuile colorée, sélecteur de pièce, accessoires |
