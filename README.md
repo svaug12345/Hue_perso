@@ -7,6 +7,12 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.15.0 — comparatif du matériel
+- **Séparateurs par pièce** dans le tableau « Comparer » (nom de la pièce, nombre d'ampoules, filet), dans l'ordre de l'onglet Maison ; le tri s'applique à l'intérieur de chaque pièce.
+- **Note de performance sur 10** par ampoule (`DeviceInfo.score` dans `ScreenDevices.kt`) : couleurs 2 (1,5 hors gamme C), blancs réglables 1, effets 1, dégradé 1, compatible fluide 2, lumens jusqu'à 3 (plein à 1 600 lm). Colonne « Note », tri par défaut, meilleures notes en couleur chaude.
+- **Classement des modèles** (`ModelRanking`) au-dessus du tableau : ampoules identiques regroupées, modèles rangés du plus au moins performant, étiquette « Le plus performant », points forts en clair.
+- La note est un indicateur maison tiré des déclarations du pont, pas une mesure.
+
 ## Nouveautés v3.14.1
 - **Entrer dans l'onglet DJ ne change plus du tout la lumière** (retour du 5 déc. : léger changement en passant de Maison à DJ). Cause : en mode fluide, la séance « DJ seul » ouvrait le flux dès l'arrivée, et le flux prend la main sur les lampes avec des couleurs approchées. Désormais rien n'est lancé à l'arrivée : la séance démarre au premier geste (`DjKeys.wake` → `Model.launchDjOnly`), et la touche qui l'a réveillée produit bien son effet (`Dj.restamp`).
 - Contrepartie : la toute première touche réagit avec un petit délai (le temps d'ouvrir le flux), les suivantes sont immédiates.

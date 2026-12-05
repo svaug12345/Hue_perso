@@ -90,7 +90,9 @@ fun DevicesScreen(model: Model) {
 
                     if (compare) {
                         // ---- tableau comparatif : une ligne par ampoule, une colonne par capacité
-                        if (lamps.isNotEmpty()) CompareTable(lamps, sortBy, { sortBy = if (sortBy == it) -1 else it }, open, { open = if (open == it) null else it }, model)
+                        // D'abord le classement des modèles, puis le détail ampoule par ampoule, pièce par pièce
+                        if (lamps.isNotEmpty()) ModelRanking(lamps)
+                        if (lamps.isNotEmpty()) CompareTable(lamps, sortBy, { sortBy = if (sortBy == it || it < 0) -1 else it }, open, { open = if (open == it) null else it }, model)
                         else if (shown.isNotEmpty()) Text("Le comparatif concerne les ampoules ; ce filtre ne montre que des accessoires.", style = MaterialTheme.typography.bodyMedium, color = SV.Muted)
                     } else {
                         Text("Touche un appareil pour voir sa fiche.", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
@@ -111,6 +113,81 @@ private fun DeviceInfo.can(prefix: String) = can.firstOrNull { it.first.startsWi
 /** Une caractéristique par son libellé (ex. « Flux lumineux max »), ou null. */
 private fun DeviceInfo.fact(label: String) = facts.firstOrNull { it.first == label }?.second
 
+/**
+ * Note de performance d'une ampoule, sur 10, calculée à partir de ce que le pont déclare :
+ *  - couleurs : 2 points (1,5 si l'ancienne gamme de couleurs A ou B, moins riche que la C)
+ *  - blancs réglables du chaud au froid : 1 point
+ *  - effets spéciaux : 1 point · dégradé : 1 point
+ *  - compatible mode fluide : 2 points
+ *  - puissance lumineuse : jusqu'à 3 points (3 à partir de 1 600 lumens, au prorata en dessous)
+ * Ce n'est pas un test en laboratoire : juste un moyen rapide de repérer les modèles les plus complets.
+ */
+private fun DeviceInfo.score(): Float {
+    var p = 0f
+    if (can("Couleurs")) p += if (can.any { it.first.startsWith("Couleurs") && it.third == "gamme C" }) 2f else 1.5f
+    if (can("Blanc chaud")) p += 1f
+    if (can("Effets")) p += 1f
+    if (can("Dégradé")) p += 1f
+    if (can("Compatible mode fluide")) p += 2f
+    p += 3f * (lumens().coerceAtMost(1600) / 1600f)
+    return p
+}
+
+/** Flux lumineux maximum en lumens (0 si le pont ne le dit pas). */
+private fun DeviceInfo.lumens() = fact("Flux lumineux max")?.substringBefore(' ')?.toIntOrNull() ?: 0
+
+/** Une note affichée à la française : « 8,5 ». */
+private fun note(v: Float) = String.format(java.util.Locale.FRANCE, "%.1f", v)
+
+/**
+ * Le classement des MODÈLES (et non des ampoules une par une) : les ampoules identiques sont regroupées,
+ * et les modèles sont rangés du plus au moins performant. Le premier porte une étiquette.
+ */
+@Composable
+private fun ModelRanking(lamps: List<DeviceInfo>) {
+    // Un modèle = un nom de produit + un numéro de modèle
+    val groups = lamps.groupBy { it.product to (it.fact("Modèle") ?: "") }
+        .map { (k, list) -> Triple(k, list, list.maxOf { it.score() }) }
+        .sortedByDescending { it.third }
+    if (groups.isEmpty()) return
+    val best = groups.first().third
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SV.Surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Modèles, du plus au moins performant", style = MaterialTheme.typography.labelMedium, color = SV.Teal)
+        for ((i, g) in groups.withIndex()) {
+            val (key, list, sc) = g
+            val d = list.first()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", style = MaterialTheme.typography.titleMedium, color = SV.Muted, modifier = Modifier.width(26.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(key.first.ifBlank { "Modèle inconnu" }, style = MaterialTheme.typography.bodyMedium, color = SV.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        // Le ou les modèles en tête portent une étiquette bien visible
+                        if (sc >= best - 0.05f) {
+                            Spacer(Modifier.width(8.dp))
+                            Text("Le plus performant", style = MaterialTheme.typography.labelSmall, color = SV.OnTeal,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SV.Warm).padding(horizontal = 8.dp, vertical = 2.dp), maxLines = 1)
+                        }
+                    }
+                    // Ce qui fait sa note, en clair
+                    val strengths = listOfNotNull(
+                        "couleurs".takeIf { d.can("Couleurs") }, "blancs réglables".takeIf { d.can("Blanc chaud") },
+                        "effets".takeIf { d.can("Effets") }, "dégradé".takeIf { d.can("Dégradé") }, "fluide".takeIf { d.can("Compatible mode fluide") },
+                        d.lumens().takeIf { it > 0 }?.let { "$it lumens" },
+                    )
+                    Text(
+                        listOfNotNull(key.second.takeIf { it.isNotBlank() }, "${list.size} ampoule${if (list.size > 1) "s" else ""}").joinToString(" · ") +
+                            if (strengths.isEmpty()) "" else " · " + strengths.joinToString(", "),
+                        style = MaterialTheme.typography.labelSmall, color = SV.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("${note(sc)}/10", style = MaterialTheme.typography.titleMedium, color = if (sc >= best - 0.05f) SV.Warm else SV.Ink)
+            }
+        }
+        Text("Note : couleurs 2, blancs réglables 1, effets 1, dégradé 1, mode fluide 2, puissance lumineuse jusqu'à 3.", style = MaterialTheme.typography.labelSmall, color = SV.Muted)
+    }
+}
+
 /** Les filtres de l'écran Matériel : un libellé et la règle qui dit si un appareil est gardé. */
 private enum class Filter(val label: String, val keep: (DeviceInfo) -> Boolean) {
     ALL("Tout", { true }),
@@ -126,7 +203,8 @@ private enum class Filter(val label: String, val keep: (DeviceInfo) -> Boolean) 
 }
 
 /**
- * Le tableau comparatif : une ligne par ampoule, une colonne par capacité (✓ ou ✕), plus le flux lumineux.
+ * Le tableau comparatif : une ligne par ampoule, rangées PAR PIÈCE (séparateur au nom de la pièce, dans l'ordre de
+ * l'onglet Maison), une colonne par capacité (✓ ou ✕), le flux lumineux et la note sur 10.
  * Toucher un titre de colonne trie par cette colonne (les ✓ d'abord, ou les plus lumineuses) ; toucher une ligne ouvre la fiche.
  * Sur un écran étroit on garde cinq colonnes ; sur tablette on ajoute le dégradé et la génération.
  */
@@ -140,12 +218,20 @@ private fun CompareTable(lamps: List<DeviceInfo>, sortBy: Int, onSort: (Int) -> 
             if (wide) add("Dégr." to "Dégradé")
             add("Fluide" to "Compatible mode fluide"); add("Zone" to "Dans une zone")
         }
-        val lumens: (DeviceInfo) -> Int = { it.fact("Flux lumineux max")?.substringBefore(' ')?.toIntOrNull() ?: 0 }
-        val sorted = when {
-            sortBy in cols.indices -> lamps.sortedByDescending { it.can(cols[sortBy].second) }
-            sortBy == cols.size -> lamps.sortedByDescending(lumens)
-            else -> lamps
+        val lumens: (DeviceInfo) -> Int = { it.lumens() }
+        // Le tri s'applique À L'INTÉRIEUR de chaque pièce. Sans colonne choisie : les mieux notées d'abord.
+        val order: (List<DeviceInfo>) -> List<DeviceInfo> = { l ->
+            when {
+                sortBy in cols.indices -> l.sortedByDescending { it.can(cols[sortBy].second) }
+                sortBy == cols.size -> l.sortedByDescending(lumens)
+                else -> l.sortedByDescending { it.score() }
+            }
         }
+        // Les pièces dans l'ordre choisi dans l'onglet Maison, puis les ampoules sans pièce
+        val roomNames = model.orderedRooms().map { it.name }
+        val byRoom = lamps.groupBy { it.room ?: "Sans pièce" }
+        val rooms = roomNames.filter { it in byRoom } + byRoom.keys.filter { it !in roomNames }
+        val best = lamps.maxOfOrNull { it.score() } ?: 0f
         val cell = if (wide) 64.dp else 40.dp
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // ---- ligne de titres (touchables pour trier)
@@ -155,12 +241,24 @@ private fun CompareTable(lamps: List<DeviceInfo>, sortBy: Int, onSort: (Int) -> 
                     c.first, style = MaterialTheme.typography.labelSmall, color = if (sortBy == i) SV.Teal else SV.Muted, maxLines = 1,
                     textAlign = TextAlign.Center, modifier = Modifier.width(cell).clip(RoundedCornerShape(6.dp)).clickable { onSort(i) }.padding(vertical = 8.dp),
                 )
-                Text(
+                // Sur un écran étroit, la note remplace les lumens (qu'on retrouve dans le classement des modèles)
+                if (wide) Text(
                     "Lumens", style = MaterialTheme.typography.labelSmall, color = if (sortBy == cols.size) SV.Teal else SV.Muted, maxLines = 1,
-                    textAlign = TextAlign.Center, modifier = Modifier.width(if (wide) 72.dp else 46.dp).clip(RoundedCornerShape(6.dp)).clickable { onSort(cols.size) }.padding(vertical = 8.dp),
+                    textAlign = TextAlign.Center, modifier = Modifier.width(72.dp).clip(RoundedCornerShape(6.dp)).clickable { onSort(cols.size) }.padding(vertical = 8.dp),
+                )
+                Text(
+                    "Note", style = MaterialTheme.typography.labelSmall, color = if (sortBy !in 0..cols.size) SV.Teal else SV.Muted, maxLines = 1,
+                    textAlign = TextAlign.Center, modifier = Modifier.width(46.dp).clip(RoundedCornerShape(6.dp)).clickable { onSort(-1) }.padding(vertical = 8.dp),
                 )
             }
-            for (d in sorted) {
+            for (room in rooms) {
+              // ---- séparateur de pièce : son nom, le nombre d'ampoules, et un filet
+              Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Text("$room · ${byRoom[room]?.size ?: 0}", style = MaterialTheme.typography.labelMedium, color = SV.Teal)
+                  Spacer(Modifier.width(10.dp))
+                  Spacer(Modifier.weight(1f).height(1.dp).background(SV.Line))
+              }
+              for (d in order(byRoom[room].orEmpty())) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SV.Surface).clickable { onOpen(d.id) }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -176,11 +274,16 @@ private fun CompareTable(lamps: List<DeviceInfo>, sortBy: Int, onSort: (Int) -> 
                             style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(cell))
                     }
                     val lm = lumens(d)
-                    Text(if (lm > 0) "$lm" else "—", style = MaterialTheme.typography.labelMedium, color = SV.Ink,
-                        textAlign = TextAlign.Center, modifier = Modifier.width(if (wide) 72.dp else 46.dp))
+                    if (wide) Text(if (lm > 0) "$lm" else "—", style = MaterialTheme.typography.labelMedium, color = SV.Ink,
+                        textAlign = TextAlign.Center, modifier = Modifier.width(72.dp))
+                    // La note sur 10 ; les meilleures de la liste ressortent en couleur chaude
+                    val sc = d.score()
+                    Text(note(sc), style = MaterialTheme.typography.titleSmall, color = if (sc >= best - 0.05f) SV.Warm else SV.Ink,
+                        textAlign = TextAlign.Center, modifier = Modifier.width(46.dp))
                 }
                 // La fiche complète s'ouvre sous la ligne touchée
                 if (open == d.id) DeviceCard(d, model, true) { onOpen(d.id) }
+              }
             }
         }
     }
