@@ -69,12 +69,7 @@ fun SettingsScreen(model: Model) {
             // ---------------------------------------------------------- la danse
             Card("La danse") {
                 Label("Sensibilité aux battements", "${model.sens} %")
-                Slider(
-                    value = model.sens.toFloat(),
-                    onValueChange = { model.setSensitivity(it.roundToInt(), save = false) },
-                    onValueChangeFinished = { model.setSensitivity(model.sens, save = true) },
-                    valueRange = 0f..100f, colors = sliderColors,
-                )
+                ThinSlider(model.sens / 100f, { v, done -> model.setSensitivity((v * 100).roundToInt(), save = done) })
                 Hint("Plus haut : les lampes réagissent à presque tout. Plus bas : seulement aux gros coups de basse.")
 
                 Divider()
@@ -102,12 +97,8 @@ fun SettingsScreen(model: Model) {
 
                 Divider()
                 Label("Retard des lumières", if (model.delay == 0) "aucun" else "${model.delay * 10} ms")
-                Slider(
-                    value = model.delay.toFloat(),
-                    onValueChange = { model.setLightDelay(it.roundToInt(), save = false) },
-                    onValueChangeFinished = { model.setLightDelay(model.delay, save = true) },
-                    valueRange = 0f..50f, colors = sliderColors,
-                )
+                // 0 à 50 centièmes de seconde (0 à 500 ms)
+                ThinSlider(model.delay / 50f, { v, done -> model.setLightDelay((v * 50).roundToInt(), save = done) })
                 Hint("À monter si le son sort sur une enceinte Bluetooth (elle joue avec ~0,2 s de retard) et que les lampes sont en avance.")
             }
 

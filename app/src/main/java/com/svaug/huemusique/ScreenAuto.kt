@@ -283,10 +283,7 @@ fun AutoEditor(model: Model) {
                         Text("Luminosité", style = MaterialTheme.typography.bodyLarge, color = SV.Ink, modifier = Modifier.weight(1f))
                         Text("${a.bri} %", style = MaterialTheme.typography.labelMedium, color = SV.Muted)
                     }
-                    Slider(
-                        value = a.bri.toFloat(), onValueChange = { a = a.copy(bri = it.roundToInt().coerceIn(1, 100)) },
-                        valueRange = 1f..100f, colors = sliderColors,
-                    )
+                    ThinSlider(a.bri / 100f, { v, _ -> a = a.copy(bri = (v * 100).roundToInt().coerceIn(1, 100)) }, color = SV.Warm)
                 }
             }
         }

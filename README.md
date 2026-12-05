@@ -7,6 +7,10 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.1.1
+- **Maison plus compacte** : une pièce éteinte tient sur une ligne ; le curseur de luminosité n'apparaît que quand c'est allumé, et le pourcentage se lit sous le nom (« 70 % · 3 lampes sur 9 »). Lampes sur une ligne chacune, avec un interrupteur plus petit que celui de la pièce
+- **Curseurs fins partout** (Maison, Musique, Réglages, Programmation) : un trait de 4 dp et une petite poignée ronde, à la place des grosses barres
+
 ## Nouveautés v3.1.0
 - **Nouvel onglet Programmation** : des automatismes à heure fixe — **réveil en douceur** (la lumière monte pendant 10, 20 ou 30 min et elle est complète à l'heure choisie), **allumer**, **éteindre** (d'un coup ou en baissant). Jours au choix, pièce au choix, teinte et luminosité. Bouton **Essayer** : joue l'automatisme en 8 secondes
   - Les automatismes sont enregistrés **dans le pont Hue** (ses « schedules ») : c'est lui qui les déclenche, même téléphone éteint. Rien n'est stocké sur le téléphone : on les retrouve après réinstallation et sur le téléphone des autres. Ils n'apparaissent pas dans l'appli Philips Hue
@@ -108,6 +112,7 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `MainActivity.kt` | l'ossature (onglets) et les autorisations Android |
 | `Model.kt` | l'état de l'appli : réglages, ambiances, pont, lampes — le lien entre les écrans et le moteur |
 | `Theme.kt` | la charte SV (couleurs, textes, formes) et les icônes |
+| `Sliders.kt` | les curseurs fins de l'appli (une ou deux poignées) |
 | `ScreenMusic.kt` | onglet Musique : scène, ambiances, effet, couleurs, Lancer / Crème |
 | `ScreenDj.kt` | onglet DJ : pad de couleurs, touches à maintenir |
 | `ScreenHome.kt` | onglet Maison : les lumières à la main, par pièce |

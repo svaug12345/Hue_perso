@@ -488,11 +488,9 @@ private fun BrightnessBar(model: Model) {
     RowTitle("Luminosité") {
         Text("de ${model.lo} % à ${model.hi} %", style = MaterialTheme.typography.labelMedium, color = SV.Muted, modifier = Modifier.padding(end = 8.dp))
     }
-    RangeSlider(
-        value = model.lo.toFloat()..model.hi.toFloat(),
-        onValueChange = { model.setBrightness(it.start.roundToInt(), it.endInclusive.roundToInt(), save = false) },
-        onValueChangeFinished = { model.setBrightness(model.lo, model.hi, save = true) },
-        valueRange = 0f..100f, colors = sliderColors,
+    ThinRangeSlider(
+        model.lo / 100f, model.hi / 100f,
+        { lo, hi, done -> model.setBrightness((lo * 100).roundToInt(), (hi * 100).roundToInt(), save = done) },
         modifier = Modifier.padding(horizontal = 20.dp),
     )
     Text(
