@@ -166,6 +166,27 @@ class LightShow(
     private val BEAT_MS = 260L
     /** Dernier coup déjà pris en compte pour chaque lampe (pour repérer un nouvel appui). */
     private val beatSeen = LongArray(32)
+    /**
+     * Séance « DJ seul » : la lumière de base de chaque lampe (5 nombres par lampe : teinte, saturation, luminosité,
+     * éteinte, température de blanc). Tant qu'aucune commande DJ n'agit, les lampes restent exactement là.
+     */
+    private var idleBase: IntArray? = null
+
+    /** À appeler avant start() pour une séance « DJ seul ». */
+    fun setIdleBase(base: IntArray) {
+        synchronized(lock) {
+            idleBase = base
+            // On considère que les lampes affichent DÉJÀ cette lumière (c'est la leur) : rien ne part vers le pont
+            // tant qu'aucune touche n'est jouée. C'est ce qui garantit que « la lumière ne bouge pas » à l'entrée.
+            for (i in targets.indices) {
+                val t = targets[i]
+                t.hue = base[i * 5]; t.sat = base[i * 5 + 1]; t.bri = base[i * 5 + 2]; t.off = base[i * 5 + 3] == 1; t.ct = base[i * 5 + 4]
+                t.sentHue = t.hue; t.sentSat = t.sat; t.sentCt = t.ct
+                if (t.off) { t.sentOff = true; t.sentBri = -1 } else { t.sentOff = false; t.sentBri = t.bri }
+            }
+        }
+    }
+
     /** L'image figée (barre d'espace) : teinte, saturation, luminosité et extinction de chaque lampe à l'instant de l'appui. */
     private var frozen: IntArray? = null
     /** Durée d'un battement (ms), donnée par le tempo détecté ou tapé. */
@@ -362,6 +383,12 @@ class LightShow(
                 }
                 Mode.EXPLOSION -> explosion(f, n, p)
             }
+            // DJ seul : la musique n'a pas voix au chapitre, chaque lampe repart de sa lumière d'origine
+            val ib = idleBase
+            if (ib != null) for (i in 0 until n) {
+                val t = targets[i]
+                t.hue = ib[i * 5]; t.sat = ib[i * 5 + 1]; t.bri = ib[i * 5 + 2]; t.off = ib[i * 5 + 3] == 1; t.ct = ib[i * 5 + 4]; t.tt = 2
+            }
             // Lumière figée : au premier passage on photographie l'état des lampes, ensuite on le remet à chaque image
             if (Dj.freeze) {
                 val snap = frozen ?: IntArray(n * 4).also { a ->
@@ -382,7 +409,7 @@ class LightShow(
                 t.bri = 16; t.off = false; t.tt = 2
             }
             applyDj(n, now)
-            if (!Dj.manual && !Dj.freeze) whiteLamps(n, now)
+            if (!Dj.manual && !Dj.freeze && ib == null) whiteLamps(n, now)
             val t0 = targets[0]
             screenColor = Color.HSVToColor(
                 floatArrayOf(t0.hue * 360f / 65535f, t0.sat / 254f, 0.35f + 0.65f * t0.bri / 254f)
@@ -482,7 +509,7 @@ class LightShow(
         if (d.keyHue >= 0f) for (i in 0 until n) {
             val t = targets[i]
             t.hue = degToHue(if (d.keyHue2 >= 0f && i % 2 == 1) d.keyHue2 else d.keyHue); t.sat = 254
-            if (d.manual) { t.bri = 254; t.tt = 0 }   // sans la musique, pas de rythme à suivre : la couleur tenue est à fond
+            if (d.manual || idleBase != null) { t.bri = 254; t.tt = 0 }   // sans la musique, pas de rythme à suivre : la couleur tenue est à fond
         }
         // Phase d'un effet qui clignote (strobo, cœur) : chaque bascule compte comme un changement de commande,
         // pour que l'ordre parte tout de suite et, en classique, vers tout le groupe à la fois

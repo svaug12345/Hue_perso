@@ -138,6 +138,8 @@ class Model private constructor(private val app: Context) {
     var pair by mutableStateOf(PairUi()); private set
 
     var playing by mutableStateOf(false); private set
+    /** Une séance « DJ seul » tourne (moteur lancé sans écouter la musique, depuis l'onglet DJ). */
+    var djOnly by mutableStateOf(false); private set
     var fluid by mutableStateOf(false); private set
     /** Tempo affiché (0 = inconnu) ; tapped = il a été tapé à la main. */
     var bpm by mutableIntStateOf(0); private set
@@ -316,6 +318,7 @@ class Model private constructor(private val app: Context) {
     /** Le moteur a pu changer tout seul (enchaînement auto, bouton de la notification, arrêt…). */
     private fun syncFromEngine() {
         playing = ShowEngine.playing
+        djOnly = ShowEngine.playing && ShowEngine.silent
         fluid = ShowEngine.fluid
         if (ShowEngine.playing) mode = ShowEngine.mode
         if (!playing) {
@@ -576,6 +579,8 @@ class Model private constructor(private val app: Context) {
     /** Dernière étape du lancement (les autorisations Android ont été obtenues par MainActivity). */
     fun launchEngine(ctx: Context, withPhoneSound: Boolean) {
         val br = bridge ?: return
+        // Une séance « DJ seul » tournait : on la termine d'abord (elle rend la lumière d'origine), puis on lance la musique
+        if (ShowEngine.playing && ShowEngine.silent) ShowEngine.stop(ctx)
         pushToEngine()
         // Un aperçu de palette est en cours : on donne au moteur l'état d'ORIGINE des lampes
         val known = previewSaved
@@ -585,6 +590,28 @@ class Model private constructor(private val app: Context) {
             ctx, br, sortedIds(), withPhoneSound, known,
             areaId = if (st) areaId else null,
             clientKey = if (st) prefs.getString("clientkey", null) else null,
+        )
+        syncFromEngine()
+    }
+
+    /** Peut-on lancer quelque chose ? (un pont, et des lampes ou une zone choisies) */
+    fun canDance() = bridge != null && (lampIds.isNotEmpty() || streamReady())
+
+    /**
+     * Séance « DJ seul » : le moteur démarre sans micro ni notification. Les lampes gardent leur lumière ;
+     * elles ne changent que lorsqu'on joue une touche, et tout revient comme avant à la fin.
+     */
+    fun launchDjOnly(ctx: Context) {
+        val br = bridge ?: return
+        if (ShowEngine.playing || !canDance()) return
+        pushToEngine()
+        previewSaved = null
+        val st = streamReady()
+        ShowEngine.start(
+            ctx, br, sortedIds(), false, null,
+            areaId = if (st) areaId else null,
+            clientKey = if (st) prefs.getString("clientkey", null) else null,
+            djOnly = true,
         )
         syncFromEngine()
     }

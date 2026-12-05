@@ -19,6 +19,13 @@ object ShowEngine {
     private val io = Executors.newSingleThreadExecutor()
 
     @Volatile var playing = false
+    /**
+     * Séance « DJ seul » en cours : le moteur tourne SANS écouter la musique. Les lampes gardent leur lumière
+     * d'origine et ne réagissent qu'aux commandes DJ (clavier, pad, touches). À l'arrêt, tout revient comme avant.
+     */
+    @Volatile var silent = false
+    /** Le fil qui fait tourner le moteur à vide pendant une séance « DJ seul » (il remplace le micro). */
+    private var ticker: Thread? = null
         private set
 
     val tempo = TempoClock()
@@ -91,15 +98,19 @@ object ShowEngine {
     fun start(
         ctx: Context, br: HueBridge, ids: List<String>, phoneSound: Boolean,
         knownState: Map<String, JSONObject>?, areaId: String?, clientKey: String?,
+        /** true = séance « DJ seul » : pas de micro, pas de notification, lumière d'origine tant qu'aucune touche n'est jouée. */
+        djOnly: Boolean = false,
     ) {
         if (playing) return
         playing = true
+        silent = djOnly
         bridge = br
         projection = null
         if (!phoneSound) captureData = null
         val app = ctx.applicationContext
-        // Le service "au premier plan" (avec sa notification) garde le micro et le Wi-Fi actifs
-        ContextCompat.startForegroundService(app, Intent(app, ShowService::class.java))
+        // Le service "au premier plan" (avec sa notification) garde le micro et le Wi-Fi actifs.
+        // En « DJ seul » on n'écoute rien et l'appli reste à l'écran : pas besoin de service.
+        if (!djOnly) ContextCompat.startForegroundService(app, Intent(app, ShowService::class.java))
         onState?.invoke()
         io.execute {
             // Mode fluide : on récupère la zone (canaux + lampes) avant tout
@@ -159,6 +170,27 @@ object ShowEngine {
             s.minBri = minBri
             s.maxBri = maxBri
             delayed.clear()
+            if (djOnly) {
+                // ---- DJ seul : la « lumière de base » de chaque lampe est sa lumière d'origine (photographiée plus haut)
+                val who = if (st != null) (area?.lightIds ?: classicIds) else classicIds
+                val count = st?.channels?.size ?: classicIds.size
+                val base = IntArray(count * 5)
+                for (i in 0 until count) {
+                    val b = baseOf(if (who.isEmpty()) null else saved[who[i % who.size]])
+                    for (k in 0..4) base[i * 5 + k] = b[k]
+                }
+                s.setIdleBase(base)
+                show = s
+                analyzer = null
+                s.start()
+                // Pas de micro : un petit fil envoie 40 « images vides » par seconde, juste pour que le moteur
+                // regarde les touches et fasse vivre les effets (fondus, strobo, retombée d'un beat…)
+                val empty = AudioFrame(0f, 0f, 0f, 0f, false)
+                ticker = Thread({
+                    try { while (playing && silent) { handleFrame(empty, s); Thread.sleep(25) } } catch (e: InterruptedException) { }
+                }, "dj-seul").apply { start() }
+                return@execute
+            }
             val a = AudioAnalyzer(
                 onFrame = { f -> handleFrame(f, s) },
                 onError = { msg ->
@@ -278,8 +310,11 @@ object ShowEngine {
         val app = ctx.applicationContext
         app.stopService(Intent(app, ShowService::class.java))
         onState?.invoke()
-        val restoreNow = restore
+        // Après une séance « DJ seul », on remet TOUJOURS la lumière d'origine (c'est le principe même du mode)
+        val restoreNow = restore || silent
+        silent = false
         io.execute {
+            ticker?.interrupt(); ticker?.join(500); ticker = null
             analyzer?.stop(); analyzer = null
             show?.stop(); show = null
             // Fin du flux : on ferme le DTLS et on rend la zone au pont
@@ -306,5 +341,27 @@ object ShowEngine {
             }
             saved = emptyMap()
         }
+    }
+
+    /**
+     * Traduit l'état d'origine d'une lampe (tel que le pont le décrit) en « lumière de base » pour le moteur :
+     * [teinte 0..65535, saturation 0..254, luminosité 1..254, éteinte 0/1, température de blanc].
+     * C'est une approximation : le pont donne les couleurs en coordonnées x,y, le moteur travaille en teinte/saturation.
+     * La lumière EXACTE est de toute façon remise à l'arrêt de la séance.
+     */
+    private fun baseOf(st: JSONObject?): IntArray {
+        if (st == null) return intArrayOf(6400, 120, 120, 0, 366)   // lampe inconnue : un blanc chaud moyen
+        val off = if (st.optBoolean("on", true)) 0 else 1
+        val bri = st.optInt("bri", 254).coerceIn(1, 254)
+        val xy = st.optJSONArray("xy")
+        if (xy != null && xy.length() >= 2) {
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(Xy.toArgb(xy.optDouble(0, 0.33), xy.optDouble(1, 0.33)), hsv)
+            return intArrayOf((hsv[0] / 360f * 65535f).toInt(), (hsv[1] * 254f).toInt(), bri, off, 366)
+        }
+        // Un blanc : plus il est chaud (ct élevé), plus on le teinte d'orangé
+        val ct = st.optInt("ct", 366)
+        val warm = ((ct - 153) / 347f).coerceIn(0f, 1f)
+        return intArrayOf(6400, (25 + warm * 150).toInt(), bri, off, ct)
     }
 }

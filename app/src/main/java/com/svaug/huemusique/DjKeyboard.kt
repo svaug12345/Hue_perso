@@ -56,7 +56,7 @@ object DjKeys {
             79 -> "Cœur"; 80 -> "Sirène"; 28, 96 -> "Impact (toutes les lampes ensemble)"; 15 -> "battre le tempo"
             78, 103 -> "luminosité +"; 74, 108 -> "luminosité −"
             105 -> "effet précédent"; 106 -> "effet suivant"; 83, 1 -> "tout relâcher"
-            14 -> if (manual) "revenir à la musique" else "passer sans la musique"
+            14 -> if (manual) "activer la synchro musique" else "couper la synchro musique"
             else -> null
         }
     }
@@ -147,7 +147,11 @@ object DjKeys {
      */
     var manual by mutableStateOf(false)
         private set
-    fun chooseManual(on: Boolean) { manual = on; Dj.manual = on }
+    fun chooseManual(on: Boolean) { onSync?.invoke() }
+    /** L'onglet DJ branche ici « basculer la synchro musique » (il faut l'activité pour lancer ou arrêter la musique). */
+    var onSync: (() -> Unit)? = null
+    /** L'onglet DJ indique ici si on est « sans la musique » (séance DJ seul), pour l'afficher sur la touche ⌫. */
+    fun showManual(on: Boolean) { manual = on }
 
     /** Lumière figée (barre d'espace, voir Dj.freeze) : même principe, un état Compose recopié dans le moteur. */
     var frozen by mutableStateOf(false)

@@ -91,8 +91,24 @@ fun DjScreen(model: Model, act: MainActivity) {
         view.keepScreenOn = true
         model.djVisible = true   // le clavier d'ordinateur pilote les lampes tant qu'on est ici
         DjKeys.model = model
-        onDispose { view.keepScreenOn = false; model.djVisible = false; DjKeys.clear(); DjKeys.chooseManual(false); DjKeys.chooseFreeze(false) }
+        onDispose {
+            view.keepScreenOn = false; model.djVisible = false; DjKeys.clear(); DjKeys.chooseFreeze(false); DjKeys.onSync = null
+            // On quitte le DJ : une séance « DJ seul » s'arrête et rend la lumière d'origine (la musique, elle, continue)
+            if (ShowEngine.silent) model.stop(act)
+        }
     }
+    // Rien ne tourne ? On ouvre tout seul une séance « DJ seul » : la lumière ne bouge pas, les touches sont prêtes.
+    // (Se relance aussi quand on coupe la synchro musique : la musique s'arrête, le DJ seul reprend.)
+    LaunchedEffect(model.playing, model.canDance()) {
+        if (!model.playing && model.canDance()) { kotlinx.coroutines.delay(150); model.launchDjOnly(act) }
+    }
+    // Basculer la synchro musique : avec → on arrête la musique (la lumière d'origine revient, le DJ seul reprend) ;
+    // sans → on lance la musique-lumière, les touches s'ajoutent alors à la musique.
+    DisposableEffect(Unit) {
+        DjKeys.onSync = { if (model.djOnly || !model.playing) act.tryStart() else model.stop(act) }
+        onDispose { }
+    }
+    LaunchedEffect(model.djOnly) { DjKeys.showManual(model.djOnly) }
 
     if (!model.playing) {
         // Rien ne tourne : on explique, et on propose de lancer d'ici
@@ -102,11 +118,12 @@ fun DjScreen(model: Model, act: MainActivity) {
         ) {
             Icon(Ic.Eq, null, Modifier.size(56.dp), tint = SV.Teal)
             Text(
-                "Joue de la lumière avec tes doigts", style = MaterialTheme.typography.titleLarge,
+                if (model.canDance()) "Préparation du mode DJ…" else "Joue de la lumière avec tes doigts", style = MaterialTheme.typography.titleLarge,
                 color = SV.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp),
             )
             Text(
-                "Couleur au doigt, flash, stroboscope, noir, vague… par-dessus la musique. Lance d'abord la musique-lumière.",
+                if (model.canDance()) "Tes lampes gardent leur lumière. Elles ne réagiront qu'à tes touches."
+                else "Couleur au doigt, flash, stroboscope, noir, vague… Choisis d'abord le pont et les lampes qui dansent.",
                 style = MaterialTheme.typography.bodyMedium, color = SV.Muted, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp, bottom = 28.dp),
             )
@@ -165,7 +182,7 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (model.bpm > 0) "${model.bpm} BPM" else "… BPM",
+                    if (model.djOnly) "DJ seul" else if (model.bpm > 0) "${model.bpm} BPM" else "… BPM",
                     style = MaterialTheme.typography.headlineSmall, color = SV.Ink,
                 )
                 if (model.fluid) {
@@ -179,7 +196,9 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
                     )
                 }
             }
-            Chip("Arrêter", false) { model.stop(act) }
+            // La synchro musique se règle ici : allumée, les lampes dansent sur la musique et les touches s'ajoutent ;
+            // éteinte, la lumière d'origine revient et seules les touches agissent.
+            Chip(if (model.djOnly) "Synchro musique : non" else "Synchro musique : oui", !model.djOnly) { DjKeys.chooseManual(true) }
         }
 
         // Dès qu'une touche du clavier arrive, on rappelle ici ce qu'elle fait (toucher = ouvrir la vue clavier)
@@ -244,7 +263,6 @@ private fun DjPad(model: Model, act: MainActivity, wide: Boolean) {
         ) {
             if (!wide) Chip("Clavier", false) { showKeys = true }   // en deux colonnes, le clavier est déjà à l'écran
             // Sans la musique : les lampes restent en veilleuse et ne réagissent qu'aux touches (pour bien voir chaque effet)
-            Chip("Sans la musique", DjKeys.manual) { DjKeys.chooseManual(!DjKeys.manual) }
             // Figer : les lampes gardent leur couleur du moment (aussi sur la barre d'espace du clavier)
             Chip(if (DjKeys.frozen) "Lumière figée" else "Figer", DjKeys.frozen) { DjKeys.chooseFreeze(!DjKeys.frozen) }
             Chip(if (latch) "Touches : restent enfoncées" else "Touches : à maintenir", latch) {
@@ -458,7 +476,7 @@ private fun ColumnScope.MainBlock(big: Boolean) {
     BoardRow(big) {
         for ((i, sc) in DjKeys.DIGIT_ROW.withIndex())
             KeyCap("${i + 1}", if (big) Ambiances.builtIn.getOrNull(i)?.name else "Amb.", sc, SV.Surface, big)
-        KeyCap("⌫", if (DjKeys.manual) "Avec musique" else "Sans musique", 14, if (DjKeys.manual) SV.TealSoft else SV.Surface, big, 1.4f)
+        KeyCap("⌫", if (DjKeys.manual) "Synchro : non" else "Synchro : oui", 14, if (DjKeys.manual) SV.Surface else SV.TealSoft, big, 1.4f)
     }
     // A Z E R T Y… : chaque touche a la couleur qu'elle envoie
     BoardRow(big) {

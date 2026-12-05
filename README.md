@@ -7,6 +7,14 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.13.0 — DJ sans lancer la musique
+- **Séance « DJ seul »** : ouvrir l'onglet DJ suffit, plus besoin de lancer la musique. Le moteur démarre sans micro ni notification (`ShowEngine.start(djOnly = true)`, `Model.launchDjOnly`) ; un fil « dj-seul » le fait tourner à vide 40 fois par seconde.
+- **La lumière ne bouge pas à l'entrée** : la « lumière de base » de chaque lampe est sa lumière d'origine (`ShowEngine.baseOf` → `LightShow.setIdleBase`), marquée comme déjà envoyée ; rien ne part vers le pont avant la première touche. Après un effet, la lampe revient à cette base.
+- **Synchro musique** réglable dans l'onglet DJ (puce en haut à droite, touche ⌫) : oui = lance la musique-lumière, les touches s'ajoutent ; non = arrête la musique, **remet la lumière d'origine** et reprend en DJ seul.
+- Quitter l'onglet DJ termine la séance DJ seul et remet la lumière d'origine (toujours, même si « Remettre comme avant à l'arrêt » est décoché) ; une musique en cours continue.
+- Limites connues : la base est une approximation teinte/saturation des couleurs d'origine (légère dérive possible après un premier effet, corrigée à l'arrêt) ; en mode fluide le flux prend la main sur les lampes de la zone dès l'ouverture.
+- Le mode « Sans la musique » de la 3.9 est remplacé par ce mécanisme.
+
 ## Nouveautés v3.12.0 — fin de l'« effet mémoire », tablette refondue
 Retour du 5 déc. : les lampes réagissaient jusqu'à 4 s après l'appui (ordres rejoués en retard).
 - **Cause** : en mode classique, trop d'ordres envoyés au pont (10 lampes/s + ordres de groupe pour le strobo). Le pont les met en file d'attente et les exécute en retard.
