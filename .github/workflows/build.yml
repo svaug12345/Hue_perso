@@ -96,3 +96,14 @@ jobs:
           track: ${{ vars.PLAY_TRACK || 'internal' }}
           status: completed
           whatsNewDirectory: play-store/whatsnew
+
+      # Le test fermé reçoit la MÊME version, sans la renvoyer : on demande à Google de la « promouvoir ».
+      # Si cette étape échoue, la version reste disponible en test interne (l'étape ne bloque pas le reste).
+      - name: Copier la version vers le test fermé
+        if: env.PLAY_JSON != '' && github.ref == 'refs/heads/main' && (vars.PLAY_TRACK || 'internal') == 'internal'
+        continue-on-error: true
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          pip install --quiet google-auth requests
+          python3 .github/scripts/promouvoir_test_ferme.py
