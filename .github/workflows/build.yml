@@ -11,6 +11,11 @@ on:
     # Pas de nouvelle version quand on ne touche qu'à la fiche Play Store
     paths-ignore:
       - "play-store/**"
+      # Ménage du 12 déc. 2026 : pas de nouvelle version non plus quand on ne touche qu'à la documentation,
+      # au .gitignore ou à ce fichier. Pour relancer quand même : onglet Actions, bouton « Run workflow ».
+      - "**.md"
+      - ".gitignore"
+      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 permissions:
