@@ -30,13 +30,18 @@ Hue Musique fait danser tes ampoules Philips Hue au rythme de la musique : soir�
 ▶ Mode fluide
 • Avec une zone de divertissement Hue : jusqu'à 50 images par seconde, vrai stroboscope et fondus parfaits
 
-▶ Mode DJ
-• Pad de couleurs au doigt, boutons Flash, Strobo, Noir et Vague, changement d'effet en un geste
+▶ Mode DJ lumière
+• Pad de couleurs au doigt (deux doigts = deux couleurs) et effets à la demande : Flash, Strobo, Noir, Vague, Arc-en-ciel, Éclairs, Cœur, Sirène
+• Au clavier aussi : branche un clavier Bluetooth, chaque touche déclenche une couleur, une lampe ou un effet ; les touches s'affichent à l'écran et se touchent du doigt
+• Fonctionne avec ou sans musique, lumière figée d'un appui sur la barre d'espace
 
 ▶ Programmation
 • Réveil en douceur, allumer ou éteindre à heure fixe, jours au choix — enregistré dans le pont, fonctionne téléphone éteint
 
 ▶ Et aussi
+• Pensée aussi pour les tablettes : menu sur le côté et écrans en deux volets
+• Écran Matériel : ce que sait faire chaque ampoule et chaque interrupteur, avec un comparatif par pièce
+• Animations douces (ambiance Noël, bougie…) et gestion des interrupteurs Hue
 • Onglet Maison : roue des couleurs, scènes, effets (bougie, feu de cheminée…), renommer et ranger lampes et pièces
 • Continue écran éteint (notification avec Effet suivant / Arrêter / Crème)
 • Bouton « Stop crème » : fin de soirée en lumière blanche chaude et douce
