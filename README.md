@@ -7,6 +7,10 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.16.1 — correction du plantage au lancement
+- Les variables de la TV étaient déclarées après le bloc `init` de `Model.kt`, qui s'en servait déjà. Elles sont maintenant avant.
+- **Test de démarrage** (`LaunchTest.kt`) : le robot ouvre l'appli dans un Android simulé ; si elle plante, rien n'est publié.
+
 ## Nouveautés v3.16.0 — l'Ambilight de la TV danse avec les ampoules
 - **Réglages → TV Philips (Ambilight)** : association par code (TV allumée, une seule fois), interrupteur « La TV danse aussi », bouton « Tester », « Oublier cette TV ».
 - **Fonctionne écran éteint (TV en veille)** : l'appli n'envoie jamais d'ordre d'allumage. En veille, une seule couleur pour tout le tour (`FOLLOW_COLOR` / `MANUAL_HUE`, ~3 par seconde), car les couleurs directes (`ambilight/cached`) y laissent les LED noires. TV allumée : une couleur par côté, ~5 par seconde.

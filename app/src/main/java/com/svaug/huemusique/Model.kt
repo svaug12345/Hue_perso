@@ -254,6 +254,18 @@ class Model private constructor(private val app: Context) {
     var showAi by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
 
+    // ---- TV Philips. ⚠️ À garder AVANT le bloc init : Kotlin crée les variables dans l'ordre du fichier,
+    // et init appelle loadTv(). Déclarées plus bas, elles n'existent pas encore et l'appli plante au lancement (v3.16.0).
+    /** Adresse de la TV associée (null = aucune), interrupteur « La TV danse aussi », et résultat du dernier test. */
+    var tvIp by mutableStateOf<String?>(null); private set
+    var tvDances by mutableStateOf(true); private set
+    var tvTest by mutableStateOf<String?>(null); private set
+    /** Fenêtre de connexion à la TV (null = fermée). */
+    var tvPair by mutableStateOf<TvPairUi?>(null); private set
+    @Volatile private var tvPending: PhilipsTv.Pairing? = null
+    /** Un fil à part : une TV en veille profonde peut mettre plusieurs secondes à ne pas répondre. */
+    private val tvIo = Executors.newSingleThreadExecutor()
+
     init {
         val ip = prefs.getString("ip", null)
         val user = prefs.getString("user", null)
@@ -657,16 +669,6 @@ class Model private constructor(private val app: Context) {
     }
 
     // ------------------------------------------------------------------ TV Philips (Ambilight)
-
-    /** Adresse de la TV associée (null = aucune), interrupteur « La TV danse aussi », et résultat du dernier test. */
-    var tvIp by mutableStateOf<String?>(null); private set
-    var tvDances by mutableStateOf(true); private set
-    var tvTest by mutableStateOf<String?>(null); private set
-    /** Fenêtre de connexion à la TV (null = fermée). */
-    var tvPair by mutableStateOf<TvPairUi?>(null); private set
-    @Volatile private var tvPending: PhilipsTv.Pairing? = null
-    /** Un fil à part : une TV en veille profonde peut mettre plusieurs secondes à ne pas répondre. */
-    private val tvIo = Executors.newSingleThreadExecutor()
 
     /** Au démarrage de l'appli : retrouve la TV déjà associée. */
     private fun loadTv() {
