@@ -61,6 +61,9 @@ android {
         }
     }
 
+    // Le test de démarrage a besoin des textes, images et thèmes de l'appli
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -97,4 +100,7 @@ dependencies {
     implementation("com.google.android.play:app-update:2.1.0")
     // Bouncy Castle : le chiffrement DTLS du mode fluide (API Entertainment de Hue)
     implementation("org.bouncycastle:bctls-jdk18on:1.80")
+    // Test de démarrage (LaunchTest) : un Android simulé, uniquement à la compilation, jamais dans l'appli
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

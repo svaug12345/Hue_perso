@@ -44,11 +44,11 @@ jobs:
           # Jusqu'à 3 essais : il arrive que les serveurs de bibliothèques refusent GitHub un instant
           # (erreur 429). Une vraie erreur de code, elle, arrête tout de suite.
           for essai in 1 2 3; do
-            if gradle assembleRelease assembleEssai bundleRelease 2>&1 | tee build.log; then exit 0; fi
+            if gradle testReleaseUnitTest assembleRelease assembleEssai bundleRelease 2>&1 | tee build.log; then exit 0; fi
             if ! grep -q "status code 429\|Too Many Requests\|Connection reset\|Read timed out" build.log; then break; fi
             echo "Téléchargement refusé (essai $essai) : nouvelle tentative dans 90 s"; sleep 90
           done
-          grep -E "^e: |error:|ERROR" build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+          grep -E "^e: |error:|ERROR|LaunchTest|Exception" build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
           exit 1
 
       - name: Lire le numéro de version
