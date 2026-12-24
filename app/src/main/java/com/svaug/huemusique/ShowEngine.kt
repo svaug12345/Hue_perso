@@ -118,6 +118,7 @@ object ShowEngine {
         // En « DJ seul » on n'écoute rien et l'appli reste à l'écran : pas besoin de service.
         if (!djOnly) ContextCompat.startForegroundService(app, Intent(app, ShowService::class.java))
         onState?.invoke()
+        TvLight.begin(djOnly)   // l'Ambilight de la TV danse aussi (sans effet si aucune TV n'est associée)
         io.execute {
             // Mode fluide : on récupère la zone (canaux + lampes) avant tout
             var area: EntArea? = null
@@ -349,6 +350,7 @@ object ShowEngine {
     fun stop(ctx: Context, cream: Boolean = false, forceRestore: Boolean = false) {
         if (!playing) return
         playing = false
+        TvLight.end()
         val app = ctx.applicationContext
         app.stopService(Intent(app, ShowService::class.java))
         onState?.invoke()

@@ -118,6 +118,22 @@ fun SettingsScreen(model: Model) {
                 ) { model.chooseRestore(it) }
             }
 
+            // ---------------------------------------------------------- la TV (Ambilight)
+            Card("TV Philips (Ambilight)") {
+                val ip = model.tvIp
+                if (ip == null) {
+                    Link("Connecter la TV", "Les lumières derrière la TV dansent avec les ampoules, même écran éteint", Ic.Bulb) { model.searchTv() }
+                    Hint("La TV doit être allumée pour la connexion. Ensuite, la laisser en veille suffit.")
+                } else {
+                    Toggle("La TV danse aussi", "Connectée · $ip", model.tvDances) { model.chooseTvDances(it) }
+                    Divider()
+                    Link("Tester", model.tvTest ?: "Rouge, vert, bleu. À essayer TV éteinte avec la télécommande.", Ic.Play) { model.testTv() }
+                    Hint("Écran éteint, tout le tour de la TV prend une seule couleur. Écran allumé, chaque côté a la sienne.")
+                    Divider()
+                    Link("Oublier cette TV", "Pour en connecter une autre ou refaire l'association", Ic.Power) { model.forgetTv() }
+                }
+            }
+
             // ---------------------------------------------------------- le pont, l'IA
             Card("Connexions") {
                 Link("Pont Hue", model.bridge?.let { "Connecté · ${it.ip}" } ?: "Non connecté", Ic.Power) {
@@ -151,6 +167,7 @@ fun SettingsScreen(model: Model) {
     }
 
     if (askKey) KeyDialog(model) { askKey = false }
+    TvPairDialog(model)
 }
 
 /** Saisie de la clé API Claude (elle reste sur le téléphone). */

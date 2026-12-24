@@ -7,6 +7,13 @@ Appli Android qui fait danser les ampoules **Philips Hue** au rythme de la musiq
 - Une **FFT** découpe le son en basses / médiums / aigus ; un **battement** est détecté quand les basses dépassent nettement leur moyenne de la dernière seconde.
 - Les couleurs sont envoyées au **pont Hue** sur le Wi-Fi (API v1, ~10 ordres par seconde maximum, sinon le pont sature).
 
+## Nouveautés v3.16.0 — l'Ambilight de la TV danse avec les ampoules
+- **Réglages → TV Philips (Ambilight)** : association par code (TV allumée, une seule fois), interrupteur « La TV danse aussi », bouton « Tester », « Oublier cette TV ».
+- **Fonctionne écran éteint (TV en veille)** : l'appli n'envoie jamais d'ordre d'allumage. En veille, une seule couleur pour tout le tour (`FOLLOW_COLOR` / `MANUAL_HUE`, ~3 par seconde), car les couleurs directes (`ambilight/cached`) y laissent les LED noires. TV allumée : une couleur par côté, ~5 par seconde.
+- `PhilipsTv.kt` = l'API locale de la TV (https, port 1926) ; `TvLight.kt` = le fil qui recopie les couleurs du moteur ; `ScreenTv.kt` = la fenêtre d'association.
+- À l'arrêt, le réglage d'Ambilight habituel est remis. Limite : une TV en veille profonde ne répond plus au réseau (l'allumer puis l'éteindre).
+- Dialogue testé contre une fausse TV ; reste à valider sur la vraie 55OLED910.
+
 ## Nouveautés v3.15.2 — publication
 - Le robot envoie chaque version en **test interne**, puis la **promeut vers le test fermé** (`.github/scripts/promouvoir_test_ferme.py`, étape « Copier la version vers le test fermé »). Les deux pistes ont donc toujours la même version. L'étape ne bloque pas la publication si Google la refuse.
 - Aucun changement dans l'appli. Avant cette version, le test fermé était resté à la 3.7.0 (dernier envoi direct).
@@ -286,6 +293,9 @@ Une seule couleur (nuances vives et pastel) : Rouge, Orange, Or, Vert, Turquoise
 | `AudioAnalyzer.kt` | micro + FFT + détection des battements |
 | `TempoClock.kt` | tempo tapé à la main |
 | `LightShow.kt` | effets, palettes, envoi des couleurs au pont |
+| `PhilipsTv.kt` | dialogue avec la TV Philips (association, Ambilight) |
+| `TvLight.kt` | l'Ambilight suit les couleurs du spectacle |
+| `ScreenTv.kt` | connexion de la TV |
 | `HueStream.kt` | mode fluide : flux DTLS vers le pont (API Entertainment) |
 | `Ai.kt` | fonctions IA (API Claude) |
 

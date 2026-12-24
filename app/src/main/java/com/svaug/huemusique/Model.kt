@@ -293,6 +293,7 @@ class Model private constructor(private val app: Context) {
             val j = JSONObject(prefs.getString("roomSeps", "{}") ?: "{}")
             j.keys().asSequence().associateWith { j.optString(it) }
         }.getOrDefault(emptyMap())
+        loadTv()
         pushToEngine()
         syncFromEngine()
     }
@@ -652,6 +653,114 @@ class Model private constructor(private val app: Context) {
             val ids = danceIds(br)
             for (id in ids) try { br.cream(id) } catch (e: Exception) { }
             ui.post { say(if (ids.isEmpty()) "Impossible de joindre les lampes." else "Lumière crème tamisée.") }
+        }
+    }
+
+    // ------------------------------------------------------------------ TV Philips (Ambilight)
+
+    /** Adresse de la TV associée (null = aucune), interrupteur « La TV danse aussi », et résultat du dernier test. */
+    var tvIp by mutableStateOf<String?>(null); private set
+    var tvDances by mutableStateOf(true); private set
+    var tvTest by mutableStateOf<String?>(null); private set
+    /** Fenêtre de connexion à la TV (null = fermée). */
+    var tvPair by mutableStateOf<TvPairUi?>(null); private set
+    @Volatile private var tvPending: PhilipsTv.Pairing? = null
+    /** Un fil à part : une TV en veille profonde peut mettre plusieurs secondes à ne pas répondre. */
+    private val tvIo = Executors.newSingleThreadExecutor()
+
+    /** Au démarrage de l'appli : retrouve la TV déjà associée. */
+    private fun loadTv() {
+        TvLight.prefs = prefs
+        TvLight.onMessage = { m -> ui.post { say(m) } }
+        tvDances = prefs.getBoolean("tvDances", true)
+        TvLight.enabled = tvDances
+        val ip = prefs.getString("tvIp", null) ?: return
+        val user = prefs.getString("tvUser", null) ?: return
+        val key = prefs.getString("tvKey", null) ?: return
+        TvLight.tv = PhilipsTv(ip, user, key)
+        tvIp = ip
+    }
+
+    fun searchTv() {
+        tvPair = TvPairUi(TvStep.SEARCHING)
+        tvIo.execute {
+            val ips = try { PhilipsTv.discover() } catch (e: Exception) { emptyList() }
+            ui.post {
+                when (ips.size) {
+                    0 -> tvPair = TvPairUi(TvStep.ADDRESS, error = "TV introuvable automatiquement. Vérifie qu'elle est allumée et sur le même Wi-Fi.")
+                    1 -> requestTvPin(ips[0])
+                    else -> tvPair = TvPairUi(TvStep.ADDRESS, ips)
+                }
+            }
+        }
+    }
+
+    /** Demande à la TV d'afficher son code. */
+    fun requestTvPin(ip: String) {
+        tvPair = TvPairUi(TvStep.BUSY)
+        tvIo.execute {
+            try {
+                tvPending = PhilipsTv.requestPairing(ip)
+                ui.post { tvPair = TvPairUi(TvStep.PIN) }
+            } catch (e: Exception) {
+                ui.post { tvPair = TvPairUi(TvStep.ADDRESS, error = "La TV ($ip) ne répond pas : ${e.message ?: "erreur"}") }
+            }
+        }
+    }
+
+    /** Renvoie le code lu sur la TV ; si elle l'accepte, elle est associée pour de bon. */
+    fun grantTvPin(pin: String) {
+        val p = tvPending ?: return
+        tvPair = TvPairUi(TvStep.BUSY)
+        tvIo.execute {
+            try {
+                val tv = PhilipsTv.grantPairing(p, pin)
+                TvLight.tv = tv
+                prefs.edit().putString("tvIp", tv.ip).putString("tvUser", tv.userName).putString("tvKey", tv.key).apply()
+                // La TV est allumée : on note son réglage d'Ambilight habituel, pour savoir le remettre plus tard
+                try { TvLight.remember(tv) } catch (e: Exception) { }
+                ui.post { tvIp = tv.ip; tvTest = null; tvPair = null; say("TV connectée !") }
+            } catch (e: Exception) {
+                ui.post { tvPair = TvPairUi(TvStep.ADDRESS, listOf(p.ip), "Code refusé (${e.message ?: "erreur"}). Touche l'adresse pour obtenir un nouveau code.") }
+            }
+        }
+    }
+
+    fun closeTvPairing() { tvPair = null; tvPending = null }
+
+    fun forgetTv() {
+        TvLight.end()
+        TvLight.tv = null
+        prefs.edit().remove("tvIp").remove("tvUser").remove("tvKey").remove("tvConfig").apply()
+        tvIp = null; tvTest = null
+    }
+
+    fun chooseTvDances(b: Boolean) {
+        tvDances = b
+        prefs.edit().putBoolean("tvDances", b).apply()
+        TvLight.enabled = b
+        // Effet immédiat si le spectacle tourne déjà
+        if (!b) TvLight.end() else if (ShowEngine.playing) TvLight.begin(ShowEngine.silent)
+    }
+
+    /**
+     * « Tester » : trois couleurs d'une seconde et demie, avec la commande utilisée quand la TV est en veille.
+     * Le résultat affiché donne l'état exact annoncé par la TV, utile si rien ne s'allume.
+     */
+    fun testTv() {
+        val tv = TvLight.tv ?: return
+        if (ShowEngine.playing) return say("Arrête d'abord le spectacle.")
+        tvTest = "Test en cours…"
+        tvIo.execute {
+            val txt = try {
+                val state = tv.powerState()
+                val on = state == "On"
+                val before = if (on) TvLight.remember(tv) else null
+                for (h in listOf(0, 85, 170)) { tv.setColor(TvColor(h, 255, 255)); Thread.sleep(1500) }   // rouge, vert, bleu
+                TvLight.restore(tv, on, before)
+                "État annoncé par la TV : ${state ?: "inconnu"}. Commandes acceptées. Tu dois avoir vu rouge, vert, bleu."
+            } catch (e: Exception) { "Échec : ${e.message ?: "la TV ne répond pas"}" }
+            ui.post { tvTest = txt }
         }
     }
 
